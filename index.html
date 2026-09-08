@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hệ Thống Quản Lý Cửa Hàng & Bán Hàng</title>
+  <meta name="description" content="Ứng dụng quản lý cửa hàng, doanh số, sản phẩm, tạo đơn hàng, trả hàng và quản lý hóa đơn đi theo cặp tích hợp Google Sheets.">
+  <link rel="stylesheet" href="styles.css">
+  
+  <!-- CDN Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Google Identity Services (OAuth 2.0 for GSheet integration) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- GSheet Sync Module -->
+  <script src="gsheet-sync.js"></script>
+</head>
+<body>
+
+  <!-- App Header / Navigation -->
+  <header class="app-header">
+    <div class="brand-container">
+      <div class="brand-logo">HV</div>
+      <div>
+        <h1 class="brand-title">STORE CONTROL</h1>
+        <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 500;">Hệ Thống Quản Lý Cửa Hàng</div>
+      </div>
+    </div>
+
+    <nav class="nav-links">
+      <button class="nav-item active" data-target="dashboard">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+        Dashboard
+      </button>
+      <button class="nav-item" data-target="products">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+        Sản phẩm
+      </button>
+      <button class="nav-item" data-target="create-order">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+        Tạo đơn hàng
+      </button>
+      <button class="nav-item" data-target="payments">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        Quản lý hóa đơn
+      </button>
+      <button class="nav-item" data-target="settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Cấu hình
+      </button>
+    </nav>
+
+    <div class="header-actions">
+      <a href="./mobile/" class="btn btn-outline btn-sm" style="display: flex; align-items: center; gap: 0.3rem; text-decoration: none;" title="Mở giao diện Điện Thoại (Mobile App)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+        <span>Mobile App</span>
+      </a>
+      <div class="gsheet-status" id="gsheet-status-badge">
+        <span class="status-dot"></span>
+        <span id="gsheet-status-text">Chưa cấu hình GSheet</span>
+      </div>
+      <button class="theme-toggle-btn" id="theme-toggle-btn" title="Đổi giao diện Sáng / Tối">
+        <svg id="theme-sun-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg id="theme-moon-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="app-container">
+
+    <!-- MODULE 1: DASHBOARD -->
+    <section id="view-dashboard" class="module-view active">
+      <div class="view-header">
+        <div>
+          <h2 class="view-title">Dashboard Doanh Số</h2>
+          <p class="view-subtitle">Tổng quan kết quả kinh doanh và số liệu thống kê cửa hàng</p>
+        </div>
+        <div class="filter-tabs">
+          <button class="tab-btn active" data-period="day">Theo Ngày</button>
+          <button class="tab-btn" data-period="month">Theo Tháng</button>
+          <button class="tab-btn" data-period="year">Theo Năm</button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-label">Tổng Doanh Số</span>
+          <div class="stat-value" id="stat-total-revenue">0 ₫</div>
+          <div class="stat-footer" id="stat-revenue-subtitle">Doanh số thực tế sau điều chỉnh/trả hàng</div>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Tổng Số Đơn Hàng</span>
+          <div class="stat-value" id="stat-total-orders">0</div>
+          <div class="stat-footer">Tất cả các đơn đã xuất</div>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Giá Trị Đơn Trung Bình</span>
+          <div class="stat-value" id="stat-avg-order">0 ₫</div>
+          <div class="stat-footer">Doanh số / Số lượng đơn hàng</div>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Công Nợ Chưa Thu</span>
+          <div class="stat-value" id="stat-unpaid-debt">0 ₫</div>
+          <div class="stat-footer" style="color: var(--text-muted);">Đơn chưa thanh toán cần thu hồi</div>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.25rem;">
+        <div class="card">
+          <div class="card-title">
+            <span>Biểu Đồ Doanh Số Theo Thời Gian</span>
+            <span class="text-xs text-muted" id="chart-period-indicator">30 ngày gần nhất</span>
+          </div>
+          <div style="height: 300px; position: relative;">
+            <canvas id="salesChart"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">Cơ Cấu Thanh Toán</div>
+          <div style="height: 300px; position: relative; display: flex; align-items: center; justify-content: center;">
+            <canvas id="paymentMethodChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 2: PRODUCT MANAGEMENT -->
+    <section id="view-products" class="module-view">
+      <div class="view-header">
+        <div>
+          <h2 class="view-title">Quản Lý Sản Phẩm</h2>
+          <p class="view-subtitle">Danh sách sản phẩm, nhập Excel, chỉnh giá & tự động liên kết tồn kho khi xuất/trả hàng</p>
+        </div>
+        <div class="flex gap-2">
+          <button class="btn btn-secondary" id="btn-export-excel">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Xuất Excel
+          </button>
+          <button class="btn btn-outline" id="btn-import-excel">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Nhập Từ Excel
+          </button>
+          <button class="btn btn-primary" id="btn-add-product">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Thêm Sản Phẩm
+          </button>
+        </div>
+      </div>
+
+      <div class="card mb-4">
+        <div class="flex justify-between items-center gap-4 flex-wrap">
+          <div style="flex: 1; min-width: 260px;">
+            <input type="text" id="product-search-input" class="form-control" placeholder="Tìm tên sản phẩm (không dấu), mã SKU, danh mục...">
+          </div>
+          <div class="flex gap-2">
+            <select id="product-category-filter" class="form-control" style="width: auto;">
+              <option value="all">Tất cả danh mục</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table class="data-table" id="products-table">
+          <thead>
+            <tr>
+              <th>Mã SKU</th>
+              <th>Tên Sản Phẩm</th>
+              <th>Danh Mục</th>
+              <th>Giá Bán (VNĐ)</th>
+              <th>Tồn Kho (Tự động trừ/hoàn)</th>
+              <th>Trạng Thái Kho</th>
+              <th class="text-right">Thao Tác</th>
+            </tr>
+          </thead>
+          <tbody id="products-table-body">
+            <!-- Dynamic product rows -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- MODULE 3: CREATE ORDER -->
+    <section id="view-create-order" class="module-view">
+      <div class="view-header">
+        <div>
+          <h2 class="view-title">Tạo Đơn Hàng Mới</h2>
+          <p class="view-subtitle">Tìm sản phẩm không dấu, chọn phương thức thanh toán, xuất/in hóa đơn và chọn trạng thái thanh toán ở màn hình chờ</p>
+        </div>
+      </div>
+
+      <div class="order-grid">
+        <!-- Left Side: Product Selector & Manual Entry -->
+        <div>
+          <!-- Search box -->
+          <div class="card mb-4">
+            <label class="form-label">Tìm sản phẩm chọn vào hóa đơn</label>
+            <div class="product-search-box">
+              <input type="text" id="order-product-search" class="form-control" placeholder="Gõ tên sản phẩm (ví dụ: 'ca phe', 'tra su a', mã SKU)..." autocomplete="off">
+              <div class="product-search-results" id="order-search-results">
+                <!-- Live search items -->
+              </div>
+            </div>
+            <div class="text-xs text-muted">Hỗ trợ gõ không dấu, tự động gợi ý danh sách sản phẩm có trong kho</div>
+          </div>
+
+          <!-- Custom Manual Item Entry -->
+          <div class="custom-item-card">
+            <div style="font-weight: 700; font-size: 0.9rem; margin-bottom: 0.6rem;">Tự Nhập Món Tùy Chỉnh (Điền Tay)</div>
+            <div class="flex gap-2 mb-2 flex-wrap">
+              <div style="flex: 2; min-width: 160px;">
+                <input type="text" id="custom-item-name" class="form-control" placeholder="Tên sản phẩm tùy chỉnh...">
+              </div>
+              <div style="flex: 1; min-width: 100px;">
+                <input type="number" id="custom-item-price" class="form-control" placeholder="Giá tiền (₫)" min="0" step="1000">
+              </div>
+              <div style="width: 70px;">
+                <input type="number" id="custom-item-qty" class="form-control" value="1" min="1">
+              </div>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btn-add-custom-item">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Thêm Sản Phẩm Điền Tay
+            </button>
+          </div>
+
+          <!-- Quick Select Grid -->
+          <div class="card">
+            <div class="card-title">Sản Phẩm Phổ Biến (Chọn Nhanh)</div>
+            <div id="quick-product-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.75rem;">
+              <!-- Quick product chips -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Side: Invoice Receipt Slip -->
+        <div>
+          <div class="receipt-card">
+            <div class="receipt-header">
+              <div class="receipt-store-title">HÓA ĐƠN BÁN HÀNG</div>
+              <div class="receipt-meta">CỬA HÀNG STORE CONTROL</div>
+              <div class="receipt-meta" id="receipt-order-id">Đơn hàng: #ORD-0000</div>
+              <div class="receipt-meta" id="receipt-date-time">Ngày: --/--/----</div>
+            </div>
+
+            <table class="receipt-table">
+              <thead>
+                <tr>
+                  <th>Sản phẩm</th>
+                  <th style="text-align: center; width: 60px;">SL</th>
+                  <th style="text-align: right; width: 85px;">Đơn giá</th>
+                  <th style="text-align: right; width: 85px;">Thành tiền</th>
+                  <th style="width: 25px;"></th>
+                </tr>
+              </thead>
+              <tbody id="receipt-items-body">
+                <!-- Line items -->
+              </tbody>
+            </table>
+
+            <div class="receipt-summary">
+              <div class="receipt-row">
+                <span>Tổng số lượng:</span>
+                <span id="receipt-total-qty" class="font-mono">0</span>
+              </div>
+              <div class="receipt-row receipt-total-row">
+                <span>TỔNG CỘNG:</span>
+                <span id="receipt-total-amount" class="font-mono">0 ₫</span>
+              </div>
+            </div>
+
+            <!-- Payment Options -->
+            <div class="receipt-payment-box">
+              <label class="form-label" style="margin-bottom: 0.5rem;">Phương thức thanh toán (Remark):</label>
+              <div class="flex gap-2 mb-2">
+                <label style="font-size: 0.825rem; font-weight: 600; cursor: pointer;">
+                  <input type="radio" name="payment_method" value="cash" checked> Tiền mặt
+                </label>
+                <label style="font-size: 0.825rem; font-weight: 600; cursor: pointer;">
+                  <input type="radio" name="payment_method" value="transfer"> Chuyển khoản
+                </label>
+                <label style="font-size: 0.825rem; font-weight: 600; cursor: pointer;">
+                  <input type="radio" name="payment_method" value="debt"> Công nợ
+                </label>
+              </div>
+
+              <!-- Bank Transfer QR Selection -->
+              <div id="bank-qr-container" class="qr-preview-container" style="display: none;">
+                <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.4rem;">Mã QR Chuyển Khoản Ngân Hàng</div>
+                <div id="qr-selector-box" class="mb-2">
+                  <select id="select-bank-qr" class="form-control" style="font-size: 0.8rem;">
+                    <option value="default">QR Mặc định (Tài khoản cửa hàng)</option>
+                  </select>
+                </div>
+                <img id="receipt-qr-img" src="" alt="Mã QR Thanh Toán" class="qr-preview-img" style="display: none;">
+                <div id="qr-bank-details" style="font-size: 0.75rem; margin-top: 0.3rem; font-family: var(--font-mono);"></div>
+              </div>
+
+              <!-- Debt Remark Box -->
+              <div id="debt-notice-container" class="debt-notice-box" style="display: none;">
+                CÔNG NỢ - THANH TOÁN SAU
+              </div>
+            </div>
+
+            <!-- Order Actions: Xuất Hóa Đơn vs Xuất Hóa Đơn & In -->
+            <div class="flex-col gap-2 mt-4">
+              <div class="flex gap-2">
+                <button class="btn btn-secondary" id="btn-export-invoice" style="flex: 1;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  Xuất Hóa Đơn
+                </button>
+                <button class="btn btn-primary" id="btn-export-and-print" style="flex: 1.2;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                  Xuất Hóa Đơn & In
+                </button>
+              </div>
+              <button class="btn btn-outline btn-sm mt-1" id="btn-reset-order">Hủy / Làm mới đơn</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 4: PAIRED INVOICES & PAYMENT MANAGEMENT -->
+    <section id="view-payments" class="module-view">
+      <div class="view-header">
+        <div>
+          <h2 class="view-title">Quản Lý Hóa Đơn & Thanh Toán (Hóa Đơn Đi Theo Cặp)</h2>
+          <p class="view-subtitle">Quản lý các cặp hóa đơn: <strong>Hóa đơn gốc</strong> - Cặp với - <strong>Hóa đơn điều chỉnh/trả hàng</strong></p>
+        </div>
+      </div>
+
+      <div class="stats-grid mb-4">
+        <div class="stat-card">
+          <span class="stat-label">Tổng Đã Thanh Toán</span>
+          <div class="stat-value" id="payment-summary-paid">0 ₫</div>
+          <div class="stat-footer" id="payment-count-paid">0 đơn hàng</div>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Chưa Thanh Toán (Còn Nợ)</span>
+          <div class="stat-value" id="payment-summary-unpaid">0 ₫</div>
+          <div class="stat-footer" id="payment-count-unpaid">0 đơn hàng</div>
+        </div>
+      </div>
+
+      <!-- Filtering Bar -->
+      <div class="card mb-4">
+        <div class="flex justify-between items-center gap-4 flex-wrap">
+          <div>
+            <label class="form-label">Phương thức thanh toán (Remark):</label>
+            <div class="filter-tabs" id="payment-remark-tabs">
+              <button class="tab-btn active" data-remark="all">Tất cả</button>
+              <button class="tab-btn" data-remark="cash">Tiền mặt</button>
+              <button class="tab-btn" data-remark="transfer">Chuyển khoản</button>
+              <button class="tab-btn" data-remark="debt">Công nợ</button>
+            </div>
+          </div>
+
+          <div>
+            <label class="form-label">Trạng thái thanh toán (Status):</label>
+            <div class="filter-tabs" id="payment-status-tabs">
+              <button class="tab-btn active" data-status="all">Tất cả</button>
+              <button class="tab-btn" data-status="unpaid">Chưa thanh toán</button>
+              <button class="tab-btn" data-status="paid">Đã thanh toán</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Container render danh sách cặp hóa đơn -->
+      <div id="paired-invoices-container">
+        <!-- Dynamic paired invoice cards -->
+      </div>
+    </section>
+
+    <!-- MODULE 5: SETTINGS & GSHEET INTEGRATION -->
+    <section id="view-settings" class="module-view">
+      <div class="view-header">
+        <div>
+          <h2 class="view-title">Cấu Hình Hệ Thống & Google Sheets</h2>
+          <p class="view-subtitle">Thiết lập kết nối lưu trữ trên Google Sheet cá nhân và quản lý thông tin QR chuyển khoản</p>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+        <!-- Google Sheets Credentials Card -->
+        <div class="card">
+          <div class="card-title">Cấu Hình Đồng Bộ Google Sheets
+            <span id="sync-status-indicator" class="badge badge-method" style="font-size: 0.7rem;">● Offline (LocalStorage)</span>
+          </div>
+          <p class="text-xs text-muted mb-4">Nhập <strong>Google Sheet ID</strong> và <strong>Client ID (OAuth 2.0)</strong> để đồng bộ dữ liệu lên Google Sheets. Dữ liệu sẽ tự động lưu vào các sheet tab riêng biệt trong cùng 1 spreadsheet.</p>
+
+          <!-- Origin info notice for GCP Console setup -->
+          <div style="background: rgba(234, 179, 8, 0.1); border: 1px solid rgba(234, 179, 8, 0.3); border-radius: var(--radius-md); padding: 0.75rem 1rem; margin-bottom: 1.25rem;">
+            <div class="text-xs font-bold" style="color: #eab308; margin-bottom: 0.25rem;">⚠️ LƯU Ý KHI TẠO OAUTH CLIENT TRÊN GCP:</div>
+            <div class="text-xs" style="color: var(--text-secondary); line-height: 1.5;">
+              Cần copy Origin bên dưới và dán vào <strong>Authorized JavaScript origins</strong> trong Google Cloud Console:
+            </div>
+            <div class="flex items-center gap-2 mt-2">
+              <code id="current-origin-display" class="font-mono font-bold" style="background: var(--bg-surface); padding: 0.25rem 0.5rem; border-radius: 4px; border: 1px solid var(--border-color); font-size: 0.8rem; color: var(--text-primary);"><script>document.write(window.location.origin);</script></code>
+              <button type="button" class="btn btn-sm btn-outline" style="padding: 0.2rem 0.5rem; font-size: 0.7rem;" onclick="navigator.clipboard.writeText(window.location.origin); showToast('Đã copy Origin!');">Copy Origin</button>
+            </div>
+          </div>
+
+          <!-- Sheet tabs info box -->
+          <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 0.75rem 1rem; margin-bottom: 1.25rem;">
+            <div class="text-xs font-bold mb-2" style="color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Cấu Trúc Sheet Tabs (GID riêng biệt)</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem;">
+              <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem; text-align: center;">
+                <div class="font-mono font-bold" style="font-size: 0.8rem;">SAN_PHAM</div>
+                <div class="text-xs text-muted">Quản lý sản phẩm</div>
+              </div>
+              <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem; text-align: center;">
+                <div class="font-mono font-bold" style="font-size: 0.8rem;">DON_HANG</div>
+                <div class="text-xs text-muted">Đơn hàng & thanh toán</div>
+              </div>
+              <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem; text-align: center;">
+                <div class="font-mono font-bold" style="font-size: 0.8rem;">QR_NGAN_HANG</div>
+                <div class="text-xs text-muted">Cấu hình QR bank</div>
+              </div>
+            </div>
+          </div>
+
+          <form id="gsheet-config-form">
+            <!-- Method 1: Apps Script Web App URL (Recommended) -->
+            <div style="background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.25); border-radius: var(--radius-md); padding: 1rem; margin-bottom: 1.25rem;">
+              <div class="font-bold text-xs mb-1" style="color: var(--accent-blue);">⚡ PHƯƠNG THỨC 1: GOOGLE APPS SCRIPT WEB APP (KHUYÊN DÙNG — 100% THÀNH CÔNG)</div>
+              <div class="text-xs text-muted mb-2">Không cần cấu hình Google Cloud Console hay OAuth, kết nối ngay lập tức cả trên Máy tính và Điện thoại.</div>
+
+              <div class="form-group mb-2">
+                <label class="form-label font-bold">Google Apps Script Web App URL</label>
+                <input type="text" id="gsheet-webapp-url-input" class="form-control" placeholder="https://script.google.com/macros/s/AKfycbx.../exec">
+              </div>
+
+              <!-- Collapsible Apps Script Code Guide -->
+              <details style="margin-top: 0.5rem; background: var(--bg-surface); padding: 0.5rem 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+                <summary class="font-bold text-xs cursor-pointer" style="color: var(--text-primary);">📖 Click xem Hướng dẫn 1 phút + Mã Code Apps Script (Bấm để copy)</summary>
+                <div class="text-xs text-muted mt-2 mb-2" style="line-height: 1.5;">
+                  1. Mở Google Sheet của bạn $\rightarrow$ Bấm <strong>Tiện ích mở rộng (Extensions)</strong> $\rightarrow$ <strong>Apps Script</strong>.<br>
+                  2. Xóa hết mã cũ, dán đoạn mã bên dưới vào $\rightarrow$ Bấm <strong>Triển khai (Deploy)</strong> $\rightarrow$ <strong>Triển khai dưới dạng ứng dụng web (New deployment)</strong>.<br>
+                  3. Thực thi dưới dạng: <strong>Tôi (Me)</strong> | Ai có quyền truy cập: <strong>Bất kỳ ai (Anyone)</strong>.<br>
+                  4. Copy đường liên kết Web App dán vào ô bên trên!
+                </div>
+                <button type="button" class="btn btn-sm btn-outline mb-2" onclick="copyAppsScriptCode()">📋 Copy Mã Apps Script</button>
+                <pre id="apps-script-code-text" style="background: var(--bg-subtle); padding: 0.5rem; font-size: 0.7rem; border-radius: 4px; overflow-x: auto; max-height: 150px;">function doPost(e) {
+  try {
+    var data = JSON.parse(e.postData.contents);
+    var action = data.action;
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (action === 'sync_all' || action === 'save_products' || action === 'save_orders' || action === 'save_bank_qr') {
+      if (data.products) saveToSheet(ss, 'SAN_PHAM', ['ID', 'SKU', 'Tên Sản Phẩm', 'Danh Mục', 'Giá Bán', 'Tồn Kho'], data.products);
+      if (data.orders) saveToSheet(ss, 'DON_HANG', ['Mã Đơn', 'Ngày Tạo', 'Chi Tiết Sản Phẩm (JSON)', 'Tổng Tiền Gốc', 'Tổng Tiền Hiện Tại', 'Phương Thức', 'Remark', 'Trạng Thái Thanh Toán', 'Đã In Bill', 'Thông Tin Trả Hàng (JSON)'], data.orders);
+      if (data.bankQr) saveToSheet(ss, 'QR_NGAN_HANG', ['Tên Ngân Hàng', 'Số Tài Khoản', 'Chủ Tài Khoản', 'Ảnh QR URL'], [data.bankQr]);
+      return responseJSON({ success: true, message: 'Đồng bộ thành công!' });
+    }
+    if (action === 'load_all' || action === 'ping') {
+      return responseJSON({ success: true, products: readFromSheet(ss, 'SAN_PHAM'), orders: readFromSheet(ss, 'DON_HANG'), bankQr: readFromSheet(ss, 'QR_NGAN_HANG') });
+    }
+  } catch (err) { return responseJSON({ success: false, error: err.toString() }); }
+}
+function doGet(e) { return responseJSON({ success: true, status: 'API Ready' }); }
+function responseJSON(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+function saveToSheet(ss, name, headers, items) {
+  var sheet = ss.getSheetByName(name) || ss.insertSheet(name);
+  sheet.clear(); sheet.appendRow(headers);
+  items.forEach(function(item) {
+    if (name === 'SAN_PHAM') sheet.appendRow([item.id, item.sku, item.name, item.category, item.price, item.stock]);
+    else if (name === 'DON_HANG') sheet.appendRow([item.id, item.createdAt||item.date, JSON.stringify(item.items), item.originalTotal||item.total, item.total, item.method, item.remark, item.paymentStatus, item.printed||item.isPrinted ? 'Có' : 'Không', item.returnInfo ? JSON.stringify(item.returnInfo) : '']);
+    else if (name === 'QR_NGAN_HANG') sheet.appendRow([item.bankName, item.accNo, item.ownerName, item.customQrUrl || '']);
+  });
+}
+function readFromSheet(ss, name) {
+  var sheet = ss.getSheetByName(name); if (!sheet) return [];
+  var data = sheet.getDataRange().getValues(); if (data.length <= 1) return [];
+  var rows = data.slice(1);
+  if (name === 'SAN_PHAM') return rows.map(function(r) { return { id: String(r[0]), sku: String(r[1]), name: String(r[2]), category: String(r[3]), price: Number(r[4]), stock: Number(r[5]) }; }).filter(function(x){return x.name;});
+  if (name === 'DON_HANG') return rows.map(function(r) { var items=[]; try{items=JSON.parse(r[2]);}catch(e){} return { id: String(r[0]), createdAt: String(r[1]), date: String(r[1]), items: items, originalTotal: Number(r[3]), total: Number(r[4]), method: String(r[5]), remark: String(r[6]), paymentStatus: String(r[7]), printed: r[8]==='Có', isPrinted: r[8]==='Có' }; }).filter(function(x){return x.id;});
+  if (name === 'QR_NGAN_HANG') { var r=rows[0]; return r ? { bankName: String(r[0]), accNo: String(r[1]), ownerName: String(r[2]), customQrUrl: String(r[3]||'') } : null; }
+  return [];
+}</pre>
+              </details>
+            </div>
+
+            <!-- Method 2: GCP OAuth 2.0 Credentials -->
+            <div style="border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 1rem; margin-bottom: 1.25rem;">
+              <div class="font-bold text-xs mb-2" style="color: var(--text-secondary);">🔒 PHƯƠNG THỨC 2: GOOGLE OAUTH 2.0 CLIENT ID (GOOGLE CLOUD CONSOLE)</div>
+
+              <div class="form-group">
+                <label class="form-label">Google Sheet ID (lấy từ URL trang tính)</label>
+                <input type="text" id="gsheet-id-input" class="form-control" placeholder="Vd: 1BxiMVs0XRn5n5YvHcnvqUVgKnaqFm9j3...">
+                <div class="text-xs text-muted mt-1">Lấy ID từ URL: docs.google.com/spreadsheets/d/<strong>[ID này]</strong>/edit</div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Client ID (Google Cloud Console → OAuth 2.0)</label>
+                <input type="text" id="gsheet-client-id-input" class="form-control" placeholder="898613315377-xyz...apps.googleusercontent.com">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Client Secret (Google Cloud Console → OAuth 2.0 Client Secret)</label>
+                <input type="password" id="gsheet-client-secret-input" class="form-control" placeholder="GOCSPX-xxxxxxxxxxxxxxxxxxxxxxxx">
+                <div class="text-xs text-muted mt-1">Khóa Secret từ OAuth 2.0 Client Credentials trên Google Cloud Console</div>
+              </div>
+            </div>
+
+            <div class="flex gap-2 mt-4 flex-wrap">
+              <button type="button" class="btn btn-outline" id="btn-test-gsheet">Kiểm Tra & Kết Nối GSheet</button>
+              <button type="submit" class="btn btn-secondary" id="btn-save-gsheet">Lưu Cấu Hình</button>
+              <button type="button" class="btn btn-primary" id="btn-sync-now" disabled>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                Đồng Bộ Ngay Lên GSheet
+              </button>
+            </div>
+          </form>
+
+          <!-- Sync Log -->
+          <div id="sync-log-container" style="margin-top: 1rem; display: none;">
+            <div class="text-xs font-bold mb-1" style="color: var(--text-muted);">Nhật ký đồng bộ</div>
+            <div id="sync-log" style="background: var(--bg-subtle); border-radius: var(--radius-sm); padding: 0.6rem 0.85rem; font-family: var(--font-mono); font-size: 0.75rem; max-height: 120px; overflow-y: auto; color: var(--text-muted);"></div>
+          </div>
+        </div>
+
+        <!-- Bank QR Code Manager -->
+        <div class="card">
+          <div class="card-title">Quản Lý Mã QR Chuyển Khoản Ngân Hàng</div>
+          <p class="text-xs text-muted mb-4">Cấu hình thông tin tài khoản ngân hàng để tự động tạo mã QR VietQR hoặc tải lên ảnh QR của bạn.</p>
+
+          <form id="bank-qr-form">
+            <div class="form-group">
+              <label class="form-label">Tên Ngân Hàng (VD: Vietcombank, MBBank, Techcombank)</label>
+              <input type="text" id="bank-name-input" class="form-control" placeholder="Vietcombank" value="MBBank">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Số Tài Khoản Ngân Hàng</label>
+              <input type="text" id="bank-acc-input" class="form-control" placeholder="0123456789" value="0988888888">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tên Chủ Tài Khoản (In hoa)</label>
+              <input type="text" id="bank-owner-input" class="form-control" placeholder="NGUYEN VAN A" value="CỬA HÀNG STORE CONTROL">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Hoặc Tải Lên Ảnh Mã QR Ngân Hàng (Tùy chọn)</label>
+              <input type="file" id="bank-qr-file-input" class="form-control" accept="image/*">
+            </div>
+
+            <button type="submit" class="btn btn-primary mt-2">Lưu Thông Tin QR</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL 1: STATUS SELECTION WAITING MODAL (MÀN HÌNH CHỜ CHỌN TRẠNG THÁI THANH TOÁN KHI XUẤT/IN BILL) -->
+  <div class="modal-overlay" id="order-status-modal">
+    <div class="modal-content text-center">
+      <div class="modal-header">
+        <h3>Màn Hình Chờ: Xác Nhận Trạng Thái Thanh Toán</h3>
+        <button class="modal-close btn-close-modal">&times;</button>
+      </div>
+      <div style="padding: 0.5rem 0;">
+        <div class="text-xs text-muted">Hóa đơn đang được xử lý/in:</div>
+        <div class="font-bold font-mono" id="pending-order-id" style="font-size: 1.25rem; margin: 0.3rem 0;">#ORD-0000</div>
+        <div style="font-size: 1.1rem; font-weight: 800; color: var(--text-main);" id="pending-order-total">0 ₫</div>
+        <div id="pending-order-method-badge" class="mt-2"></div>
+
+        <p class="text-xs text-muted mt-4 mb-3">Vui lòng chọn trạng thái thanh toán chính thức để phân loại đơn hàng vào danh sách quản lý:</p>
+
+        <div class="flex gap-3 justify-between mb-4">
+          <div class="card status-option-card" id="opt-status-paid" style="flex: 1; cursor: pointer; border: 2px solid var(--border-color); padding: 1.25rem;">
+            <div class="font-bold text-sm">ĐÃ THANH TOÁN</div>
+            <div class="text-xs text-muted mt-1">Khách đã trả đủ tiền mặt / CK</div>
+          </div>
+          <div class="card status-option-card" id="opt-status-unpaid" style="flex: 1; cursor: pointer; border: 2px solid var(--border-color); padding: 1.25rem;">
+            <div class="font-bold text-sm">CHƯA THANH TOÁN</div>
+            <div class="text-xs text-muted mt-1">Ghi nhận công nợ / chờ trả sau</div>
+          </div>
+        </div>
+
+        <button class="btn btn-primary" id="btn-confirm-order-status" style="width: 100%; padding: 0.75rem;" disabled>Xác Nhận & Hoàn Tất</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: RETURN ITEMS MODAL (XỬ LÝ TRẢ HÀNG) -->
+  <div class="modal-overlay" id="return-items-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Xử Lý Trả Hàng (Tạo Hóa Đơn Điều Chỉnh)</h3>
+        <button class="modal-close btn-close-modal">&times;</button>
+      </div>
+      <div>
+        <div class="text-xs text-muted">Trả hàng cho hóa đơn gốc: <strong id="return-modal-order-id" class="font-mono">#ORD-0000</strong></div>
+        <div class="text-xs text-muted mb-3">Ngày lập đơn gốc: <span id="return-modal-order-date">--/--/----</span></div>
+
+        <div style="font-weight: 700; font-size: 0.85rem; margin-bottom: 0.5rem;">Chọn số lượng sản phẩm khách trả lại:</div>
+
+        <div class="table-container mb-3" style="max-height: 220px; overflow-y: auto;">
+          <table class="data-table text-xs">
+            <thead>
+              <tr>
+                <th>Tên sản phẩm</th>
+                <th class="text-center">Đã mua</th>
+                <th class="text-right">Đơn giá</th>
+                <th class="text-center" style="width: 90px;">SL Trả</th>
+                <th class="text-right">Tiền hoàn</th>
+              </tr>
+            </thead>
+            <tbody id="return-items-table-body">
+              <!-- Item return rows -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Return calculation summary -->
+        <div class="card mb-4" style="background-color: var(--bg-subtle);">
+          <div class="flex justify-between text-xs mb-1">
+            <span>Tổng tiền hóa đơn gốc:</span>
+            <span id="return-sum-original" class="font-mono font-bold">0 ₫</span>
+          </div>
+          <div class="flex justify-between text-xs mb-1" style="color: #ef4444;">
+            <span>Tiền hoàn trả cho khách (-):</span>
+            <span id="return-sum-refund" class="font-mono font-bold">0 ₫</span>
+          </div>
+          <div class="flex justify-between text-sm font-bold pt-2" style="border-top: 1px solid var(--border-color);">
+            <span>TỔNG TIỀN MỚI SAU ĐIỀU CHỈNH:</span>
+            <span id="return-sum-new-total" class="font-mono">0 ₫</span>
+          </div>
+        </div>
+
+        <div class="flex gap-2 justify-between">
+          <button type="button" class="btn btn-outline btn-close-modal">Hủy bỏ</button>
+          <button type="button" class="btn btn-primary" id="btn-confirm-return">Xác Nhận Trả Hàng & Hoàn Kho</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: ADD / EDIT PRODUCT -->
+  <div class="modal-overlay" id="product-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="product-modal-title">Thêm Sản Phẩm Mới</h3>
+        <button class="modal-close btn-close-modal">&times;</button>
+      </div>
+      <form id="product-form">
+        <input type="hidden" id="product-id-field">
+        <div class="form-group">
+          <label class="form-label">Mã SKU / Mã Sản Phẩm</label>
+          <input type="text" id="product-sku-field" class="form-control" placeholder="VD: SP001" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tên Sản Phẩm</label>
+          <input type="text" id="product-name-field" class="form-control" placeholder="VD: Cà phê Muối Cháy" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Danh Mục</label>
+          <input type="text" id="product-category-field" class="form-control" placeholder="VD: Đồ uống, Bánh ngọt..." required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Giá Bán (VNĐ)</label>
+          <input type="number" id="product-price-field" class="form-control" min="0" step="500" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Số Lượng Tồn Kho</label>
+          <input type="number" id="product-stock-field" class="form-control" min="0" required>
+        </div>
+        <div class="flex gap-2 mt-4 justify-between">
+          <button type="button" class="btn btn-outline btn-close-modal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu Sản Phẩm</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: EXCEL IMPORT -->
+  <div class="modal-overlay" id="excel-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Nhập Danh Sách Sản Phẩm Từ Excel</h3>
+        <button class="modal-close btn-close-modal">&times;</button>
+      </div>
+      <div>
+        <p class="text-xs text-muted mb-4">Hỗ trợ định dạng file <code>.xlsx</code> hoặc <code>.csv</code>. File Excel nên chứa các cột: <strong>SKU, Tên sản phẩm, Danh mục, Giá, Tồn kho</strong>.</p>
+        <div class="form-group">
+          <input type="file" id="excel-file-input" class="form-control" accept=".xlsx, .xls, .csv">
+        </div>
+        <div id="excel-preview-container" class="mt-4" style="display:none;">
+          <div class="font-bold text-sm mb-2">Xem trước dữ liệu import (<span id="excel-row-count">0</span> sản phẩm):</div>
+          <div class="table-container" style="max-height: 200px; overflow-y: auto;">
+            <table class="data-table text-xs" id="excel-preview-table">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Tên sản phẩm</th>
+                  <th>Danh mục</th>
+                  <th>Giá</th>
+                  <th>Tồn kho</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="flex gap-2 mt-4 justify-between">
+          <button type="button" class="btn btn-outline btn-close-modal">Hủy</button>
+          <button type="button" class="btn btn-primary" id="btn-confirm-import" disabled>Xác Nhận Import</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Core JavaScript -->
+  <script src="app.js"></script>
+</body>
+</html>

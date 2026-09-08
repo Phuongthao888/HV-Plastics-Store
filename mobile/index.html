@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>STORE POS Mobile — Tạo Hoá Đơn & Quản Lý</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="../gsheet-sync.js"></script>
+</head>
+<body>
+  <div id="mobile-app">
+
+    <!-- Top Mobile Header -->
+    <header class="mobile-header">
+      <div class="mobile-title">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span>STORE POS</span>
+        <span id="m-gsheet-badge" class="badge badge-secondary" style="font-size: 0.65rem;">● Offline</span>
+      </div>
+      <div class="mobile-header-actions">
+        <a href="../" class="btn btn-icon btn-outline" title="Chuyển về giao diện Máy Tính (Desktop)" style="text-decoration: none;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        </a>
+        <!-- Manual Sync Button -->
+        <button id="m-btn-sync" class="btn btn-icon btn-outline" title="Đồng bộ GSheet">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        </button>
+        <!-- Theme Toggle Button -->
+        <button id="m-theme-toggle" class="btn btn-icon btn-outline" title="Đổi giao diện Sáng/Tối">
+          <svg id="m-theme-icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="m-theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="mobile-content">
+
+      <!-- ==================== TAB 1: TẠO ĐƠN (POS) ==================== -->
+      <section id="tab-pos" class="tab-page active">
+        <!-- Search & Quick Action -->
+        <div class="flex gap-2 mb-3">
+          <input type="text" id="m-pos-search" class="form-control" placeholder="🔍 Tìm tên sản phẩm / SKU...">
+          <button id="btn-open-custom-item" class="btn btn-secondary" style="white-space: nowrap; font-size: 0.75rem;">
+            + Tự gõ món/giá
+          </button>
+        </div>
+
+        <!-- Category Pills -->
+        <div class="pos-categories" id="m-category-pills">
+          <button class="cat-pill active" data-cat="all">Tất cả</button>
+          <button class="cat-pill" data-cat="Cà Phê">Cà Phê</button>
+          <button class="cat-pill" data-cat="Trà Sữa">Trà Sữa</button>
+          <button class="cat-pill" data-cat="Bánh">Bánh</button>
+        </div>
+
+        <!-- Product Grid -->
+        <div class="product-mobile-grid" id="m-product-grid">
+          <!-- Rendered via JavaScript -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: SẢN PHẨM ==================== -->
+      <section id="tab-products" class="tab-page">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-lg">Danh Sách Sản Phẩm</h3>
+          <button id="btn-m-add-product" class="btn btn-primary btn-sm">+ Thêm SP Mới</button>
+        </div>
+        <div id="m-product-list-container">
+          <!-- Rendered via JavaScript -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: HÓA ĐƠN ==================== -->
+      <section id="tab-orders" class="tab-page">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-lg">Lịch Sử Đơn Hàng</h3>
+          <select id="m-order-filter-status" class="form-control" style="width: auto; padding: 0.3rem 0.6rem; font-size: 0.75rem;">
+            <option value="all">Tất cả đơn</option>
+            <option value="paid">Đã thanh toán</option>
+            <option value="unpaid">Chưa thanh toán</option>
+          </select>
+        </div>
+        <div id="m-order-list-container">
+          <!-- Rendered via JavaScript -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: CẤU HÌNH ==================== -->
+      <section id="tab-settings" class="tab-page">
+        <h3 class="font-bold text-lg mb-3">Cấu Hình Google Sheets & Bank</h3>
+
+        <!-- GCP Origin Notice -->
+        <div style="background: rgba(234, 179, 8, 0.1); border: 1px solid rgba(234, 179, 8, 0.3); border-radius: var(--radius-md); padding: 0.75rem; margin-bottom: 1rem;">
+          <div class="font-bold text-xs" style="color: #eab308; margin-bottom: 0.25rem;">⚠️ LƯU Ý GCP AUTHORIZED ORIGINS:</div>
+          <div class="text-xs text-muted">Vui lòng dán Origin bên dưới vào Google Cloud Console:</div>
+          <div class="flex items-center gap-2 mt-1">
+            <code id="m-origin-display" class="font-mono text-xs font-bold" style="background: var(--bg-surface); padding: 0.2rem 0.4rem; border-radius: 4px;"><script>document.write(window.location.origin);</script></code>
+            <button class="btn btn-sm btn-outline" style="font-size: 0.65rem;" onclick="navigator.clipboard.writeText(window.location.origin); showToast('Đã copy Origin!');">Copy</button>
+          </div>
+        </div>
+
+        <!-- GSheet Form -->
+        <div class="m-card">
+          <div class="m-card-title">Kết Nối Google Sheets</div>
+          <form id="m-gsheet-form">
+            <div class="form-group" style="background: rgba(37, 99, 235, 0.08); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid rgba(37, 99, 235, 0.2);">
+              <label class="form-label font-bold" style="color: var(--accent-blue);">⚡ Cách 1: Web App URL (KHUYÊN DÙNG)</label>
+              <input type="text" id="m-webapp-url" class="form-control" placeholder="https://script.google.com/macros/s/.../exec">
+              <div class="text-xs text-muted mt-1">Kết nối 100% thành công không cần Google Cloud</div>
+            </div>
+
+            <div style="border-top: 1px dashed var(--border-color); margin: 0.75rem 0; padding-top: 0.75rem;">
+              <div class="text-xs font-bold text-muted mb-2">🔒 Cách 2: OAuth 2.0 (Google Cloud Console)</div>
+              <div class="form-group">
+                <label class="form-label">Google Sheet ID</label>
+                <input type="text" id="m-sheet-id" class="form-control" placeholder="Sheet ID...">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Client ID</label>
+                <input type="text" id="m-client-id" class="form-control" placeholder="Client ID...">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Client Secret</label>
+                <input type="password" id="m-client-secret" class="form-control" placeholder="Client Secret...">
+              </div>
+            </div>
+
+            <div class="flex gap-2">
+              <button type="button" id="m-btn-test-oauth" class="btn btn-outline btn-block">Kiểm tra & Kết nối</button>
+              <button type="submit" class="btn btn-secondary btn-block">Lưu Cấu Hình</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Bank QR Config Form -->
+        <div class="m-card">
+          <div class="m-card-title">Cấu Hình Mã QR Ngân Hàng</div>
+          <form id="m-bank-form">
+            <div class="form-group">
+              <label class="form-label">Tên Ngân Hàng</label>
+              <input type="text" id="m-bank-name" class="form-control" placeholder="Vd: MBBank">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Số Tài Khoản</label>
+              <input type="text" id="m-bank-acc" class="form-control" placeholder="Vd: 0988888888">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Chủ Tài Khoản</label>
+              <input type="text" id="m-bank-owner" class="form-control" placeholder="Vd: NGUYEN VAN A">
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Lưu QR Bank</button>
+          </form>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Floating Cart Bar (Shown in POS tab when cart has items) -->
+    <div id="m-cart-floating-bar" class="cart-floating-bar" style="display: none;">
+      <div class="cart-summary-text">
+        <span id="m-cart-qty-text" class="cart-qty-count">0 sản phẩm</span>
+        <span id="m-cart-total-text" class="cart-total-price">0đ</span>
+      </div>
+      <button id="btn-open-cart-sheet" class="btn btn-primary">
+        <span>Xem Đơn Hàng</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="mobile-nav">
+      <button class="nav-item active" data-tab="tab-pos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+        <span>Tạo Đơn</span>
+      </button>
+      <button class="nav-item" data-tab="tab-products">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        <span>Sản Phẩm</span>
+      </button>
+      <button class="nav-item" data-tab="tab-orders">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        <span>Hóa Đơn</span>
+      </button>
+      <button class="nav-item" data-tab="tab-settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Cấu Hình</span>
+      </button>
+    </nav>
+
+    <!-- MODAL 1: CART BOTTOM SHEET -->
+    <div id="modal-cart-sheet" class="m-modal-overlay">
+      <div class="m-modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <div class="sheet-title">Chi Tiết Đơn Hàng Đang Tạo</div>
+          <button class="btn btn-icon btn-outline btn-close-sheet">✕</button>
+        </div>
+
+        <!-- Items list -->
+        <div id="m-cart-items-container" style="max-height: 220px; overflow-y: auto;">
+          <!-- Rendered via JS -->
+        </div>
+
+        <!-- Total summary & discount -->
+        <div style="border-top: 1px solid var(--border-color); padding-top: 0.75rem; margin-top: 0.75rem;">
+          <div class="flex justify-between items-center mb-1">
+            <span class="text-muted text-xs">Tổng tiền hàng gốc:</span>
+            <span id="m-cart-original-total" class="font-mono font-bold">0đ</span>
+          </div>
+          <div class="flex justify-between items-center mb-3">
+            <span class="font-bold text-sm">Thành Tiền Thanh Toán:</span>
+            <span id="m-cart-final-total" class="font-mono font-bold text-lg" style="color: var(--text-primary);">0đ</span>
+          </div>
+        </div>
+
+        <!-- Cart Action Buttons -->
+        <div class="grid grid-cols-2 gap-2 mt-3" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+          <button id="btn-m-checkout-only" class="btn btn-outline btn-block">
+            💾 Xuất Hoá Đơn
+          </button>
+          <button id="btn-m-checkout-print" class="btn btn-primary btn-block">
+            🖨️ Xuất & In Bill
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 2: TỰ GÕ MÓN / TỰ NHẬP GIÁ -->
+    <div id="modal-custom-item" class="m-modal-overlay">
+      <div class="m-modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <div class="sheet-title">+ Thêm Sản Phẩm Tự Gõ Tay</div>
+          <button class="btn btn-icon btn-outline btn-close-sheet">✕</button>
+        </div>
+        <form id="form-custom-item">
+          <div class="form-group">
+            <label class="form-label">Tên Sản Phẩm / Dịch Vụ *</label>
+            <input type="text" id="ci-name-input" class="form-control" placeholder="Vd: Đồ uống tùy chỉnh / Phụ thu..." required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Giá Bán (VNĐ) *</label>
+            <input type="number" id="ci-price-input" class="form-control" placeholder="Vd: 35000" min="0" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Số Lượng</label>
+            <input type="number" id="ci-qty-input" class="form-control" value="1" min="1" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block mt-3">Thêm Vào Đơn Hàng</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- FULLSCREEN OVERLAY: MÀN HÌNH CHỜ XÁC NHẬN THANH TOÁN (PAYMENT WAITING SCREEN) -->
+    <div id="payment-wait-screen" class="payment-wait-fullscreen" style="display: none;">
+      <div class="text-center mt-2 mb-3">
+        <div class="wait-pulse-icon">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
+        <h2 id="wait-order-title" class="font-extrabold text-xl">Đơn Hàng HD-XXXX</h2>
+        <p id="wait-order-subtitle" class="text-xs text-muted">Máy in đang in bill... Vui lòng chọn trạng thái thanh toán</p>
+      </div>
+
+      <!-- Payment Status Pickers -->
+      <div class="form-group">
+        <label class="form-label font-bold text-center block">1. TRẠNG THÁI THANH TOÁN *</label>
+        <div class="status-picker-grid">
+          <div id="pick-status-paid" class="status-pick-card active-paid">
+            <div class="font-extrabold text-base text-green-600">✔ Đã Thanh Toán</div>
+            <div class="text-xs text-muted mt-1">Lưu vào danh sách Đã Thanh Toán</div>
+          </div>
+          <div id="pick-status-unpaid" class="status-pick-card">
+            <div class="font-extrabold text-base text-amber-600">⏳ Chưa Thanh Toán</div>
+            <div class="text-xs text-muted mt-1">Lưu vào danh sách Ghi Nợ / Chưa Thu</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Payment Method Picker -->
+      <div class="form-group mt-3">
+        <label class="form-label font-bold block">2. PHƯƠNG THỨC THANH TOÁN</label>
+        <div class="payment-method-selector">
+          <button type="button" class="method-btn active" data-method="cash">💵 Tiền Mặt</button>
+          <button type="button" class="method-btn" data-method="transfer">📱 Chuyển Khoản QR</button>
+          <button type="button" class="method-btn" data-method="card">💳 Thẻ ATM/POS</button>
+          <button type="button" class="method-btn" data-method="debt">📝 Công Nợ</button>
+        </div>
+      </div>
+
+      <!-- Bank QR Preview container -->
+      <div id="m-qr-preview-container" class="m-card text-center" style="display: none; margin-top: 0.75rem;">
+        <div class="font-bold text-xs mb-1">MÃ QR THANH TOÁN CHUYỂN KHOẢN</div>
+        <img id="m-qr-image" src="" style="max-width: 160px; margin: 0 auto; border-radius: 8px;" alt="QR Code">
+        <div id="m-qr-info" class="text-xs text-muted mt-1"></div>
+      </div>
+
+      <!-- Remark Input -->
+      <div class="form-group mt-2">
+        <label class="form-label font-bold">GHI CHÚ ĐƠN HÀNG (TÙY CHỌN)</label>
+        <input type="text" id="wait-order-remark" class="form-control" placeholder="Ghi chú thêm...">
+      </div>
+
+      <!-- Confirm Final Order Button -->
+      <button id="btn-confirm-payment-final" class="btn btn-primary btn-block mt-auto" style="padding: 0.9rem; font-size: 1rem;">
+        ✓ XÁC NHẬN & HOÀN TẤT ĐƠN HÀNG
+      </button>
+    </div>
+
+    <!-- MODAL 3: NHẬP SẢN PHẨM MỚI (TẠO TRONG QUẢN LÝ SP) -->
+    <div id="modal-add-product" class="m-modal-overlay">
+      <div class="m-modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <div class="sheet-title">+ Thêm Sản Phẩm Mới Vào Kho</div>
+          <button class="btn btn-icon btn-outline btn-close-sheet">✕</button>
+        </div>
+        <form id="form-add-product">
+          <div class="form-group">
+            <label class="form-label">Tên Sản Phẩm *</label>
+            <input type="text" id="ap-name" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">SKU / Mã Món</label>
+            <input type="text" id="ap-sku" class="form-control" placeholder="Tự tạo nếu để trống">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Danh Mục</label>
+            <input type="text" id="ap-cat" class="form-control" placeholder="Vd: Cà Phê">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Giá Bán (VNĐ) *</label>
+            <input type="number" id="ap-price" class="form-control" required min="0">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Tồn Kho Ban Đầu *</label>
+            <input type="number" id="ap-stock" class="form-control" value="100" required min="0">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block mt-3">Lưu Sản Phẩm Mới</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="mobile-toast" class="mobile-toast">Thông báo</div>
+
+    <!-- Hidden Thermal Receipt for Printing -->
+    <div id="print-receipt-area" style="display: none;"></div>
+
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
