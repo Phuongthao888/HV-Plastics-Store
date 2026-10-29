@@ -1,0 +1,168 @@
+// Cài đặt: thông tin cửa hàng in trên hóa đơn, cấu hình in, quản lý mã QR ngân hàng, sao lưu dữ liệu.
+import { $, esc, toast, modal, confirmBox } from '../utils.js';
+import { api } from '../api.js';
+import { store } from '../store.js';
+import { renderInvoice } from '../invoice.js';
+
+let root = null;
+
+const SAMPLE_ORDER = {
+  code: 'HD000000-001', created_at: '', customer_name: 'Nguyễn Văn A', method: 'cash', status: 'paid',
+  items: [{ name: 'Sản phẩm mẫu', unit: 'cái', qty: 2, price: 15000 }, { name: 'Sản phẩm khác', qty: 1, price: 120000 }],
+};
+
+export function render(el) {
+  root = el;
+  const s = store.settings;
+  el.innerHTML = `
+    <div class="page-head"><div><h1 class="page-title">Cài đặt</h1><div class="page-sub">Thông tin cửa hàng, hóa đơn, mã QR chuyển khoản và dữ liệu</div></div></div>
+    <div class="grid grid-main" style="align-items:start">
+      <div class="stack">
+        <form class="card" id="set-store">
+          <div class="card-title">Thông tin cửa hàng &amp; hóa đơn</div>
+          <div class="form-grid">
+            <label class="field full"><span>Tên cửa hàng</span><input class="input" name="store_name" value="${esc(s.store_name)}"></label>
+            <label class="field full"><span>Địa chỉ</span><input class="input" name="store_address" value="${esc(s.store_address)}"></label>
+            <label class="field"><span>Số điện thoại</span><input class="input" name="store_phone" value="${esc(s.store_phone)}"></label>
+            <label class="field"><span>Tiêu đề hóa đơn</span><input class="input" name="invoice_title" value="${esc(s.invoice_title)}"></label>
+            <label class="field full"><span>Lời chào cuối hóa đơn</span><input class="input" name="invoice_footer" value="${esc(s.invoice_footer)}"></label>
+            <label class="field"><span>Ngưỡng cảnh báo sắp hết hàng</span><input class="input" name="low_stock" type="number" min="0" value="${esc(s.low_stock)}"></label>
+          </div>
+          <div class="card-title" style="margin-top:18px">In hóa đơn</div>
+          <div class="form-grid">
+            <label class="field"><span>Khổ giấy</span><select class="select" name="paper">
+              ${[['80mm', 'Giấy nhiệt 80mm'], ['58mm', 'Giấy nhiệt 58mm'], ['A5', 'Khổ A5']].map(([v, l]) => `<option value="${v}"${s.paper === v ? ' selected' : ''}>${l}</option>`).join('')}
+            </select></label>
+            <label class="field"><span>Cách in</span><select class="select" name="print_driver">
+              <option value="browser"${s.print_driver !== 'server' ? ' selected' : ''}>Qua trình duyệt (hộp thoại in)</option>
+              <option value="server"${s.print_driver === 'server' ? ' selected' : ''}>Gửi thẳng tới máy in (đang phát triển)</option>
+            </select></label>
+            <label class="field full"><span>Địa chỉ máy in</span><input class="input" name="printer_address" value="${esc(s.printer_address)}" placeholder="vd: 192.168.1.50:9100 — dùng khi kết nối máy in trực tiếp">
+              <span class="field-hint">Để sẵn cho tính năng in trực tiếp. Hiện tại hãy dùng “Qua trình duyệt” và chọn máy in trong hộp thoại in.</span></label>
+          </div>
+          <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn btn-primary">Lưu cài đặt</button></div>
+        </form>
+
+        <div class="card">
+          <div class="card-title">Mã QR chuyển khoản <button class="btn btn-sm btn-primary" id="qr-add" type="button">+ Thêm mã QR</button></div>
+          <div class="small muted" style="margin-bottom:12px">Lưu nhiều ảnh QR ngân hàng. Khi khách chọn chuyển khoản, chọn mã QR để in trực tiếp lên hóa đơn.</div>
+          <div class="qr-list" id="qr-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Dữ liệu</div>
+          <div class="small muted" style="margin-bottom:10px">Toàn bộ dữ liệu lưu trong file SQLite trên máy chủ (thư mục <span class="mono">data/store.db</span>). Nên tải bản sao lưu định kỳ.</div>
+          <div class="row"><a class="btn" href="/api/backup" download>Tải bản sao lưu (.db)</a></div>
+        </div>
+      </div>
+      <div class="card" style="position:sticky;top:16px">
+        <div class="card-title">Xem trước hóa đơn</div>
+        <div class="paper-preview" id="set-preview"></div>
+      </div>
+    </div>`;
+
+  const form = $('#set-store', el);
+  const preview = () => {
+    const tmp = { ...store.settings, ...Object.fromEntries(new FormData(form)) };
+    $('#set-preview', el).innerHTML = renderInvoice(SAMPLE_ORDER, { settings: tmp });
+  };
+  form.addEventListener('input', preview);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      store.settings = await api.put('/api/settings', Object.fromEntries(new FormData(form)));
+      $('#brand-name').textContent = store.settings.store_name || 'HV PLASTICS';
+      toast('Đã lưu cài đặt');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  preview();
+  $('#qr-add', el).onclick = () => openQr(null);
+  renderQr();
+}
+
+function renderQr() {
+  const box = $('#qr-list', root);
+  box.innerHTML = store.qr.length
+    ? store.qr.map((q) => `<div class="qr-card" data-id="${q.id}">
+        <img src="${esc(q.image)}" alt="${esc(q.label)}">
+        <div class="row"><b class="grow" style="overflow:hidden;text-overflow:ellipsis">${esc(q.label)}</b>${q.is_default ? '<span class="badge">Mặc định</span>' : ''}</div>
+        <div class="small muted">${esc([q.bank, q.account_no].filter(Boolean).join(' · '))}</div>
+        <div class="row"><button class="btn btn-sm" data-edit>Sửa</button>${q.is_default ? '' : '<button class="btn btn-sm" data-default>Đặt mặc định</button>'}<span class="spacer"></span><button class="btn btn-sm btn-ghost btn-danger" data-del>Xóa</button></div>
+      </div>`).join('')
+    : '<div class="muted small">Chưa có mã QR nào.</div>';
+  box.onclick = async (e) => {
+    const card = e.target.closest('[data-id]');
+    if (!card) return;
+    const q = store.qr.find((x) => x.id === Number(card.dataset.id));
+    try {
+      if (e.target.closest('[data-edit]')) return openQr(q);
+      if (e.target.closest('[data-default]')) { await api.put(`/api/qr/${q.id}`, { ...q, image: null, is_default: true }); await store.reloadQr(); renderQr(); }
+      if (e.target.closest('[data-del]')) {
+        if (!(await confirmBox(`Xóa mã QR “${q.label}”? Hóa đơn cũ dùng mã này sẽ không còn hiển thị ảnh QR.`, { okLabel: 'Xóa', danger: true }))) return;
+        await api.del(`/api/qr/${q.id}`); await store.reloadQr(); renderQr(); toast('Đã xóa mã QR');
+      }
+    } catch (err) { toast(err.message, 'error'); }
+  };
+}
+
+function openQr(q) {
+  let image = null;
+  const body = document.createElement('form');
+  body.className = 'form-grid';
+  body.innerHTML = `
+    <label class="field full"><span>Tên gợi nhớ *</span><input class="input" name="label" value="${esc(q?.label || '')}" placeholder="vd: MB Bank - Chị Hà" required></label>
+    <label class="field"><span>Ngân hàng</span><input class="input" name="bank" value="${esc(q?.bank || '')}"></label>
+    <label class="field"><span>Số tài khoản</span><input class="input" name="account_no" value="${esc(q?.account_no || '')}"></label>
+    <label class="field full"><span>Chủ tài khoản</span><input class="input" name="account_name" value="${esc(q?.account_name || '')}"></label>
+    <label class="field full"><span>Ảnh mã QR ${q ? '(bỏ trống nếu giữ ảnh cũ)' : '*'}</span><input class="input" type="file" name="file" accept="image/*" style="padding-top:5px"></label>
+    <div class="full" style="text-align:center"><img id="qr-prev" src="${esc(q?.image || '')}" style="max-width:200px;${q?.image ? '' : 'display:none'};background:#fff;border-radius:8px" alt=""></div>
+    <label class="check full"><input type="checkbox" name="is_default" ${q?.is_default ? 'checked' : ''}> Dùng làm mã mặc định</label>`;
+  body.file.onchange = async () => {
+    const f = body.file.files[0];
+    if (!f) return;
+    try {
+      image = await shrinkImage(f, 800);
+      $('#qr-prev', body).src = image;
+      $('#qr-prev', body).style.display = '';
+    } catch { toast('Không đọc được ảnh', 'error'); }
+  };
+  body.addEventListener('submit', (e) => e.preventDefault());
+  modal({
+    title: q ? 'Sửa mã QR' : 'Thêm mã QR',
+    body,
+    actions: [
+      { label: 'Hủy' },
+      {
+        label: 'Lưu', cls: 'btn-primary', onClick: async () => {
+          const data = { label: body.label.value, bank: body.bank.value, account_no: body.account_no.value, account_name: body.account_name.value, is_default: body.is_default.checked, image };
+          if (q) await api.put(`/api/qr/${q.id}`, data); else await api.post('/api/qr', data);
+          await store.reloadQr();
+          renderQr();
+          toast('Đã lưu mã QR');
+        },
+      },
+    ],
+  });
+}
+
+// Thu nhỏ ảnh để lưu gọn trong SQLite, giữ nét cho mã QR.
+function shrinkImage(file, max) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.imageSmoothingEnabled = scale < 1;
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}

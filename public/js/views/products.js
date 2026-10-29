@@ -1,0 +1,388 @@
+// Quản lý sản phẩm: bảng cột động, sửa giá/thông tin trực tiếp, điều chỉnh tồn kho, nhập/xuất Excel, quản lý cột.
+import { $, $$, esc, norm, fmtNum, fmtMoney, fmtDate, parseNum, toast, modal, confirmBox, moneyInput, download, debounce } from '../utils.js';
+import { api } from '../api.js';
+import { store, ROLE_LABELS } from '../store.js';
+import { openImport } from './importer.js';
+
+const PAGE = 100;
+let root = null;
+let state = { q: '', stockFilter: 'all', category: '', sort: null, dir: 1, limit: PAGE, selected: new Set() };
+
+export function render(el) {
+  root = el;
+  state.selected = new Set([...state.selected].filter((id) => store.products.some((p) => p.id === id)));
+  el.innerHTML = `
+    <div class="page-head">
+      <div><h1 class="page-title">Sản phẩm</h1><div class="page-sub" id="prod-sub"></div></div>
+      <div class="row">
+        <button class="btn" id="btn-import"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>Nhập Excel</button>
+        <button class="btn" id="btn-export"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Xuất Excel</button>
+        <button class="btn" id="btn-cols"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 3h18v18H3z"/></svg>Quản lý cột</button>
+        <button class="btn btn-primary" id="btn-add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Thêm sản phẩm</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="row">
+        <input class="input grow" id="prod-q" placeholder="Tìm theo bất kỳ thông tin nào (không dấu)…" value="${esc(state.q)}" style="min-width:220px">
+        <select class="select" id="prod-cat" style="width:auto"></select>
+        <div class="seg" id="prod-stock">
+          <button data-v="all">Tất cả</button><button data-v="low">Sắp hết</button><button data-v="out">Hết hàng</button>
+        </div>
+        <button class="btn btn-danger hidden" id="btn-bulk-del"></button>
+      </div>
+    </div>
+    <div class="table-wrap" style="max-height:calc(100vh - 230px)"><table class="table" id="prod-table"></table></div>
+    <div class="row" style="justify-content:center;margin-top:12px"><button class="btn hidden" id="btn-more">Xem thêm</button></div>`;
+
+  $('#btn-import', el).onclick = () => openImport(() => render(root));
+  $('#btn-export', el).onclick = exportExcel;
+  $('#btn-cols', el).onclick = openColumns;
+  $('#btn-add', el).onclick = () => openForm(null);
+  $('#prod-q', el).oninput = debounce((e) => { state.q = e.target.value; state.limit = PAGE; renderTable(); }, 150);
+  $('#prod-stock', el).onclick = (e) => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    state.stockFilter = b.dataset.v;
+    state.limit = PAGE;
+    renderTable();
+  };
+  $('#prod-cat', el).onchange = (e) => { state.category = e.target.value; state.limit = PAGE; renderTable(); };
+  $('#btn-more', el).onclick = () => { state.limit += PAGE; renderTable(); };
+  $('#btn-bulk-del', el).onclick = bulkDelete;
+  renderTable();
+}
+
+function filtered() {
+  let list = store.products;
+  if (state.q.trim()) {
+    const words = norm(state.q).split(' ');
+    list = list.filter((p) => { const idx = store.searchIndex.get(p.id); return idx && words.every((w) => idx.all.includes(w)); });
+  }
+  const catCol = store.col('category');
+  if (catCol && state.category) list = list.filter((p) => String(p[catCol] ?? '') === state.category);
+  if (state.stockFilter !== 'all' && store.col('stock')) {
+    const low = store.lowStock();
+    list = list.filter((p) => {
+      const s = store.stock(p) ?? 0;
+      return state.stockFilter === 'out' ? s <= 0 : s > 0 && s <= low;
+    });
+  }
+  if (state.sort) {
+    const c = store.columns.find((x) => x.col === state.sort);
+    const num = c?.type === 'REAL';
+    list = [...list].sort((a, b) => {
+      const x = a[state.sort], y = b[state.sort];
+      if (x === null || x === undefined) return 1;
+      if (y === null || y === undefined) return -1;
+      return (num ? (Number(x) - Number(y)) : String(x).localeCompare(String(y), 'vi', { numeric: true })) * state.dir;
+    });
+  }
+  return list;
+}
+
+function renderTable() {
+  const cols = store.columns.filter((c) => c.visible);
+  const list = filtered();
+  const shown = list.slice(0, state.limit);
+  const low = store.lowStock();
+  const stockCol = store.col('stock');
+  const priceCol = store.col('price');
+
+  $('#prod-sub', root).textContent = `${store.products.length} sản phẩm · ${store.columns.length} cột dữ liệu` +
+    (state.q || state.stockFilter !== 'all' || state.category ? ` · đang lọc ${list.length}` : '');
+  $$('#prod-stock [data-v]', root).forEach((b) => b.classList.toggle('active', b.dataset.v === state.stockFilter));
+  $('#prod-stock', root).classList.toggle('hidden', !stockCol);
+
+  const catCol = store.col('category');
+  const catSel = $('#prod-cat', root);
+  if (catCol) {
+    const cats = [...new Set(store.products.map((p) => p[catCol]).filter((v) => v !== null && v !== ''))].sort((a, b) => String(a).localeCompare(String(b), 'vi'));
+    catSel.innerHTML = `<option value="">Tất cả ${esc(store.columns.find((c) => c.col === catCol).label.toLowerCase())}</option>` +
+      cats.map((c) => `<option${String(c) === state.category ? ' selected' : ''}>${esc(c)}</option>`).join('');
+    catSel.classList.remove('hidden');
+  } else catSel.classList.add('hidden');
+
+  const table = $('#prod-table', root);
+  if (!store.products.length) {
+    table.innerHTML = `<tbody><tr><td class="empty">Chưa có sản phẩm nào.<br><br>
+      <button class="btn btn-primary" data-act="import">Nhập từ file Excel</button> hoặc <button class="btn" data-act="add">Thêm thủ công</button></td></tr></tbody>`;
+    table.onclick = (e) => { const a = e.target.closest('[data-act]')?.dataset.act; if (a === 'import') openImport(() => render(root)); if (a === 'add') openForm(null); };
+    $('#btn-more', root).classList.add('hidden');
+    return;
+  }
+  const allChecked = shown.length && shown.every((p) => state.selected.has(p.id));
+  table.innerHTML = `<thead><tr>
+      <th style="width:32px"><input type="checkbox" data-all ${allChecked ? 'checked' : ''} aria-label="Chọn tất cả"></th>
+      ${cols.map((c) => `<th class="sortable${c.type === 'REAL' ? ' num' : ''}" data-sort="${c.col}">${esc(c.label)}${c.role ? ` <span class="badge" title="${ROLE_LABELS[c.role]}">${ROLE_LABELS[c.role].split(' ')[0]}</span>` : ''}${state.sort === c.col ? (state.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}
+      <th></th></tr></thead>
+    <tbody>${shown.map((p) => `<tr data-id="${p.id}">
+      <td><input type="checkbox" data-sel ${state.selected.has(p.id) ? 'checked' : ''}></td>
+      ${cols.map((c) => {
+        const v = p[c.col];
+        if (c.col === stockCol) {
+          const s = Number(v) || 0;
+          const badge = s <= 0 ? '<span class="badge badge-bad">Hết</span>' : s <= low ? '<span class="badge badge-warn">Sắp hết</span>' : '';
+          return `<td class="num"><button class="btn btn-sm btn-ghost" data-stock title="Điều chỉnh tồn kho">${badge} <b>${fmtNum(s)}</b></button></td>`;
+        }
+        const text = c.type === 'REAL' ? (c.col === priceCol ? (v === null || v === undefined ? '' : fmtMoney(v)) : fmtNum(v)) : esc(v ?? '');
+        return `<td class="${c.type === 'REAL' ? 'num' : ''}"><span class="cell-edit" data-col="${c.col}" title="Bấm để sửa">${text || '<span class="muted">—</span>'}</span></td>`;
+      }).join('')}
+      <td class="actions">
+        <button class="btn btn-sm btn-ghost btn-icon" data-edit title="Sửa"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+        <button class="btn btn-sm btn-ghost btn-icon btn-danger" data-del title="Xóa"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+      </td></tr>`).join('')}
+      ${shown.length ? '' : `<tr><td colspan="${cols.length + 2}" class="empty">Không có sản phẩm phù hợp</td></tr>`}
+    </tbody>`;
+
+  $('#btn-more', root).classList.toggle('hidden', list.length <= state.limit);
+  $('#btn-more', root).textContent = `Xem thêm (${list.length - state.limit} sản phẩm)`;
+  updateBulk();
+
+  table.onclick = async (e) => {
+    const th = e.target.closest('th[data-sort]');
+    if (th) {
+      if (state.sort === th.dataset.sort) state.dir = -state.dir; else { state.sort = th.dataset.sort; state.dir = 1; }
+      return renderTable();
+    }
+    const tr = e.target.closest('tr[data-id]');
+    if (!tr) return;
+    const p = store.products.find((x) => x.id === Number(tr.dataset.id));
+    if (!p) return;
+    if (e.target.closest('[data-stock]')) return openStock(p);
+    if (e.target.closest('[data-edit]')) return openForm(p);
+    if (e.target.closest('[data-del]')) {
+      if (!(await confirmBox(`Xóa sản phẩm “${store.name(p)}”? Các đơn hàng cũ vẫn giữ nguyên.`, { okLabel: 'Xóa', danger: true }))) return;
+      try { await api.del(`/api/products/${p.id}`); store.removeProducts([p.id]); renderTable(); toast('Đã xóa sản phẩm'); } catch (err) { toast(err.message, 'error'); }
+      return;
+    }
+    const cell = e.target.closest('.cell-edit');
+    if (cell) inlineEdit(cell, p);
+  };
+  table.onchange = (e) => {
+    if (e.target.matches('[data-all]')) {
+      shown.forEach((p) => (e.target.checked ? state.selected.add(p.id) : state.selected.delete(p.id)));
+      $$('[data-sel]', table).forEach((c) => (c.checked = e.target.checked));
+    } else if (e.target.matches('[data-sel]')) {
+      const id = Number(e.target.closest('tr').dataset.id);
+      e.target.checked ? state.selected.add(id) : state.selected.delete(id);
+    }
+    updateBulk();
+  };
+}
+
+function updateBulk() {
+  const b = $('#btn-bulk-del', root);
+  b.classList.toggle('hidden', !state.selected.size);
+  b.textContent = `Xóa ${state.selected.size} sản phẩm đã chọn`;
+}
+
+async function bulkDelete() {
+  const ids = [...state.selected];
+  if (!ids.length || !(await confirmBox(`Xóa ${ids.length} sản phẩm đã chọn?`, { okLabel: 'Xóa', danger: true }))) return;
+  try {
+    await api.post('/api/products/delete', { ids });
+    store.removeProducts(ids);
+    state.selected.clear();
+    renderTable();
+    toast(`Đã xóa ${ids.length} sản phẩm`);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function inlineEdit(cell, p) {
+  const col = store.columns.find((c) => c.col === cell.dataset.col);
+  const input = document.createElement('input');
+  input.className = 'input';
+  input.value = p[col.col] ?? '';
+  if (col.type === 'REAL') { input.value = p[col.col] === null || p[col.col] === undefined ? '' : fmtNum(p[col.col]); moneyInput(input); input.style.textAlign = 'right'; }
+  cell.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    if (save) {
+      let value = input.value.trim();
+      if (col.type === 'REAL' && value !== '') {
+        const n = parseNum(value);
+        if (Number.isNaN(n)) { toast('Giá trị phải là số', 'error'); renderTable(); return; }
+        value = n;
+      }
+      const old = p[col.col] ?? '';
+      if (String(value) !== String(old)) {
+        try {
+          const updated = await api.put(`/api/products/${p.id}`, { [col.col]: value === '' ? null : value });
+          store.upsertProduct(updated);
+          toast(`Đã cập nhật ${col.label.toLowerCase()}`);
+        } catch (e) { toast(e.message, 'error'); }
+      }
+    }
+    renderTable();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+function openForm(p) {
+  const body = document.createElement('form');
+  body.className = 'form-grid';
+  body.innerHTML = store.columns.map((c) => {
+    const v = p ? p[c.col] : '';
+    const val = v === null || v === undefined ? '' : c.type === 'REAL' ? fmtNum(v) : v;
+    const hint = c.role === 'stock' && p ? '<span class="field-hint">Đổi số này sẽ ghi vào lịch sử kho</span>' : '';
+    return `<label class="field${c.role === 'name' ? ' full' : ''}"><span>${esc(c.label)}${c.role ? ` <span class="muted">· ${ROLE_LABELS[c.role]}</span>` : ''}</span>
+      <input class="input" name="${c.col}" value="${esc(val)}" ${c.type === 'REAL' ? 'data-num inputmode="decimal"' : ''} ${c.role === 'name' ? 'required' : ''}>${hint}</label>`;
+  }).join('') || '<div class="muted full">Chưa có cột nào. Hãy thêm cột trong “Quản lý cột” hoặc nhập Excel.</div>';
+  $$('[data-num]', body).forEach(moneyInput);
+  body.addEventListener('submit', (e) => { e.preventDefault(); $('.modal-foot .btn-primary', m.el).click(); });
+  const m = modal({
+    title: p ? 'Sửa sản phẩm' : 'Thêm sản phẩm',
+    body,
+    actions: [
+      { label: 'Hủy' },
+      {
+        label: p ? 'Lưu thay đổi' : 'Thêm sản phẩm', cls: 'btn-primary', onClick: async () => {
+          const values = {};
+          for (const c of store.columns) {
+            const raw = body.elements[c.col].value.trim();
+            if (c.type === 'REAL' && raw !== '') {
+              const n = parseNum(raw);
+              if (Number.isNaN(n)) throw new Error(`“${c.label}” phải là số`);
+              values[c.col] = n;
+            } else values[c.col] = raw === '' ? null : raw;
+          }
+          const saved = p ? await api.put(`/api/products/${p.id}`, values) : await api.post('/api/products', values);
+          store.upsertProduct(saved);
+          renderTable();
+          toast(p ? 'Đã lưu sản phẩm' : 'Đã thêm sản phẩm');
+        },
+      },
+    ],
+  });
+}
+
+async function openStock(p) {
+  const cur = store.stock(p) ?? 0;
+  const body = document.createElement('div');
+  body.innerHTML = `
+    <div class="row" style="margin-bottom:14px"><div class="grow"><div class="bold">${esc(store.name(p))}</div><div class="small muted">${esc(store.sku(p))}</div></div>
+      <div style="text-align:right"><div class="stat-label">Tồn hiện tại</div><div class="stat-value">${fmtNum(cur)} <span class="small muted">${esc(store.unit(p))}</span></div></div></div>
+    <form class="stack" id="stock-form">
+      <div class="seg" id="stock-mode"><button type="button" data-m="in" class="active">Nhập thêm (+)</button><button type="button" data-m="out">Xuất bớt (−)</button><button type="button" data-m="set">Kiểm kê (đặt lại)</button></div>
+      <div class="form-grid">
+        <label class="field"><span id="stock-amount-label">Số lượng nhập thêm</span><input class="input" name="amount" inputmode="decimal" required></label>
+        <label class="field"><span>Lý do / ghi chú</span><input class="input" name="reason" placeholder="vd: Nhập hàng NCC A"></label>
+      </div>
+      <div class="small muted" id="stock-after"></div>
+    </form>
+    <div class="small bold" style="margin:16px 0 6px">Lịch sử tồn kho</div>
+    <div class="table-wrap" style="max-height:220px"><table class="table small" id="stock-hist"><tbody><tr><td class="muted">Đang tải…</td></tr></tbody></table></div>`;
+  let mode = 'in';
+  const form = $('#stock-form', body);
+  const after = () => {
+    const n = parseNum(form.amount.value);
+    const v = Number.isNaN(n) ? null : mode === 'in' ? cur + Math.abs(n) : mode === 'out' ? cur - Math.abs(n) : n;
+    $('#stock-after', body).textContent = v === null ? '' : `Tồn sau điều chỉnh: ${fmtNum(v)}`;
+  };
+  $('#stock-mode', body).onclick = (e) => {
+    const b = e.target.closest('[data-m]');
+    if (!b) return;
+    mode = b.dataset.m;
+    $$('#stock-mode button', body).forEach((x) => x.classList.toggle('active', x === b));
+    $('#stock-amount-label', body).textContent = { in: 'Số lượng nhập thêm', out: 'Số lượng xuất bớt', set: 'Số lượng thực tế' }[mode];
+    after();
+  };
+  form.amount.oninput = after;
+  const m = modal({
+    title: 'Điều chỉnh tồn kho',
+    body,
+    actions: [
+      { label: 'Đóng' },
+      {
+        label: 'Lưu điều chỉnh', cls: 'btn-primary', onClick: async () => {
+          const updated = await api.post(`/api/products/${p.id}/stock`, { mode, amount: form.amount.value, reason: form.reason.value });
+          store.upsertProduct(updated);
+          renderTable();
+          toast('Đã cập nhật tồn kho');
+        },
+      },
+    ],
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); $('.modal-foot .btn-primary', m.el).click(); });
+  try {
+    const moves = await api.get(`/api/products/${p.id}/moves`);
+    $('#stock-hist', body).innerHTML = moves.length
+      ? `<thead><tr><th>Thời gian</th><th>Nội dung</th><th class="num">Thay đổi</th><th class="num">Tồn</th></tr></thead><tbody>${moves.map((mv) => `<tr>
+          <td class="nowrap">${fmtDate(mv.created_at)}</td><td>${esc(mv.reason || '')}${mv.order_code ? ` <span class="mono">${esc(mv.order_code)}</span>` : ''}</td>
+          <td class="num" style="color:${mv.delta < 0 ? 'var(--bad)' : 'var(--ok)'}">${mv.delta > 0 ? '+' : ''}${fmtNum(mv.delta)}</td><td class="num">${fmtNum(mv.balance)}</td></tr>`).join('')}</tbody>`
+      : '<tbody><tr><td class="muted">Chưa có biến động</td></tr></tbody>';
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function openColumns() {
+  const body = document.createElement('div');
+  const draw = () => {
+    body.innerHTML = `
+      <div class="small muted" style="margin-bottom:10px">Đổi tên cột, gán vai trò (để bán hàng biết đâu là tên, giá, tồn kho), ẩn/hiện hoặc xóa cột.</div>
+      <div class="table-wrap"><table class="table"><thead><tr><th></th><th>Tên cột</th><th>Kiểu</th><th>Vai trò</th><th>Hiện</th><th></th></tr></thead><tbody>
+      ${store.columns.map((c, i) => `<tr data-col="${c.col}">
+        <td class="nowrap"><button class="btn btn-ghost btn-icon btn-sm" data-up ${i === 0 ? 'disabled' : ''} title="Lên">↑</button><button class="btn btn-ghost btn-icon btn-sm" data-down ${i === store.columns.length - 1 ? 'disabled' : ''} title="Xuống">↓</button></td>
+        <td><input class="input input-sm" data-k="label" value="${esc(c.label)}"></td>
+        <td><select class="select input-sm" data-k="type"><option value="TEXT"${c.type === 'TEXT' ? ' selected' : ''}>Văn bản</option><option value="REAL"${c.type === 'REAL' ? ' selected' : ''}>Số</option></select></td>
+        <td><select class="select input-sm" data-k="role"><option value="">—</option>${Object.entries(ROLE_LABELS).map(([k, v]) => `<option value="${k}"${c.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td>
+        <td><input type="checkbox" data-k="visible" ${c.visible ? 'checked' : ''}></td>
+        <td><button class="btn btn-ghost btn-icon btn-sm btn-danger" data-drop title="Xóa cột">×</button></td>
+      </tr>`).join('')}</tbody></table></div>
+      <form class="row" id="col-add" style="margin-top:12px">
+        <input class="input grow" name="label" placeholder="Tên cột mới (vd: Màu sắc, Kích thước…)" required>
+        <select class="select" name="type" style="width:auto"><option value="TEXT">Văn bản</option><option value="REAL">Số</option></select>
+        <button class="btn btn-primary">Thêm cột</button>
+      </form>`;
+  };
+  draw();
+  const refresh = async () => { await store.reloadProducts(); draw(); renderTable(); };
+  body.addEventListener('change', async (e) => {
+    const tr = e.target.closest('tr[data-col]');
+    if (!tr || !e.target.dataset.k) return;
+    const k = e.target.dataset.k;
+    const val = k === 'visible' ? e.target.checked : e.target.value;
+    try { await api.put(`/api/columns/${tr.dataset.col}`, { [k]: val }); await refresh(); } catch (err) { toast(err.message, 'error'); }
+  });
+  body.addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr[data-col]');
+    if (!tr) return;
+    const order = store.columns.map((c) => c.col);
+    const i = order.indexOf(tr.dataset.col);
+    if (e.target.closest('[data-up]') || e.target.closest('[data-down]')) {
+      const j = e.target.closest('[data-up]') ? i - 1 : i + 1;
+      [order[i], order[j]] = [order[j], order[i]];
+      try { await api.put('/api/columns/order', { order }); await refresh(); } catch (err) { toast(err.message, 'error'); }
+    }
+    if (e.target.closest('[data-drop]')) {
+      const c = store.columns[i];
+      if (!(await confirmBox(`Xóa cột “${c.label}” và toàn bộ dữ liệu trong cột này?`, { okLabel: 'Xóa cột', danger: true }))) return;
+      try { await api.del(`/api/columns/${c.col}`); await refresh(); toast('Đã xóa cột'); } catch (err) { toast(err.message, 'error'); }
+    }
+  });
+  body.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try { await api.post('/api/columns', { label: f.label.value, type: f.type.value }); await refresh(); toast('Đã thêm cột'); } catch (err) { toast(err.message, 'error'); }
+  });
+  modal({ title: 'Quản lý cột sản phẩm', wide: true, body, actions: [{ label: 'Xong', cls: 'btn-primary' }] });
+}
+
+function exportExcel() {
+  if (!window.XLSX) return toast('Thư viện Excel chưa tải xong', 'error');
+  const cols = store.columns;
+  const aoa = [cols.map((c) => c.label), ...store.products.map((p) => cols.map((c) => p[c.col] ?? ''))];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = cols.map((c) => ({ wch: Math.min(40, Math.max(10, c.label.length + 2)) }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'San pham');
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  download(`san-pham-${new Date().toISOString().slice(0, 10)}.xlsx`, new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+}

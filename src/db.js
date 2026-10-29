@@ -1,0 +1,720 @@
+'use strict';
+// Tầng dữ liệu SQLite. Bảng `products` có cột động: mỗi cột trong file Excel
+// được tạo thành một cột thật trong SQLite, metadata (nhãn, kiểu, vai trò) lưu ở `product_columns`.
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const DB_PATH = path.join(DATA_DIR, 'store.db');
+
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+
+// Vai trò nghiệp vụ mà một cột có thể đảm nhận. Mỗi vai trò gán cho tối đa một cột.
+const ROLES = ['sku', 'name', 'category', 'unit', 'price', 'stock'];
+const METHODS = ['cash', 'transfer', 'debt'];
+const STATUSES = ['paid', 'unpaid'];
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS product_columns (
+  col TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'TEXT',
+  role TEXT,
+  position INTEGER NOT NULL DEFAULT 0,
+  visible INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER,
+  delta REAL NOT NULL,
+  balance REAL,
+  reason TEXT,
+  order_id INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  created_at TEXT NOT NULL,
+  customer_name TEXT,
+  customer_phone TEXT,
+  customer_address TEXT,
+  note TEXT,
+  method TEXT NOT NULL CHECK (method IN ('cash','transfer','debt')),
+  status TEXT NOT NULL CHECK (status IN ('paid','unpaid')),
+  qr_id INTEGER,
+  total REAL NOT NULL DEFAULT 0,
+  paid_at TEXT,
+  print_count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+CREATE INDEX IF NOT EXISTS idx_orders_method_status ON orders(method, status);
+CREATE TABLE IF NOT EXISTS order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id INTEGER,
+  name TEXT NOT NULL,
+  unit TEXT,
+  qty REAL NOT NULL,
+  price REAL NOT NULL,
+  amount REAL NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+CREATE TABLE IF NOT EXISTS bank_qr (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label TEXT NOT NULL,
+  bank TEXT,
+  account_no TEXT,
+  account_name TEXT,
+  image TEXT,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+`);
+
+const DEFAULT_SETTINGS = {
+  store_name: 'HV PLASTICS',
+  store_address: '',
+  store_phone: '',
+  invoice_title: 'HÓA ĐƠN BÁN HÀNG',
+  invoice_footer: 'Cảm ơn quý khách!',
+  paper: '80mm',
+  print_driver: 'browser',
+  printer_address: '',
+  low_stock: '5',
+};
+
+// ---------- tiện ích ----------
+function now() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function stripAccents(s) {
+  return String(s ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D');
+}
+
+function normLabel(s) {
+  return stripAccents(s).toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function qid(name) {
+  if (!/^c_[a-z0-9_]+$/.test(name)) throw httpError(400, `Tên cột không hợp lệ: ${name}`);
+  return `"${name}"`;
+}
+
+function httpError(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
+
+// Chuyển "15.000", "15,000đ", "1.234,5" ... thành số. Trả về NaN nếu không phải số.
+function parseNumber(v) {
+  if (typeof v === 'number') return v;
+  if (v === null || v === undefined) return NaN;
+  let s = String(v).trim().replace(/\s|₫|vnđ|vnd|đ/gi, '');
+  if (s === '') return NaN;
+  if (/^-?\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, '');
+  else if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(,\d{3})+\.\d+$/.test(s)) s = s.replace(/,/g, '');
+  else s = s.replace(',', '.');
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+
+function coerce(value, type) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  if (type === 'REAL') {
+    const n = parseNumber(value);
+    return Number.isNaN(n) ? String(value) : n;
+  }
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  return typeof value === 'number' ? String(value) : String(value).trim();
+}
+
+function transaction(fn) {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+// ---------- cột sản phẩm ----------
+function getColumns() {
+  return db.prepare('SELECT col, label, type, role, position, visible FROM product_columns ORDER BY position, col').all();
+}
+
+function roleColumn(role) {
+  const row = db.prepare('SELECT col, type FROM product_columns WHERE role = ?').get(role);
+  return row || null;
+}
+
+function makeColName(label) {
+  const base = 'c_' + (normLabel(label).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'cot');
+  const existing = new Set(db.prepare('PRAGMA table_info(products)').all().map((r) => r.name));
+  let name = base;
+  let i = 2;
+  while (existing.has(name)) name = `${base}_${i++}`;
+  return name;
+}
+
+function addColumn(label, type = 'TEXT', role = null) {
+  label = String(label ?? '').trim();
+  if (!label) throw httpError(400, 'Tên cột không được để trống');
+  type = type === 'REAL' ? 'REAL' : 'TEXT';
+  if (role && !ROLES.includes(role)) role = null;
+  const col = makeColName(label);
+  const pos = (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM product_columns').get().p);
+  db.exec(`ALTER TABLE products ADD COLUMN ${qid(col)} ${type}`);
+  db.prepare('INSERT INTO product_columns (col, label, type, role, position) VALUES (?, ?, ?, NULL, ?)').run(col, label, type, pos);
+  if (role) setRole(col, role);
+  return col;
+}
+
+function setRole(col, role) {
+  if (role) {
+    if (!ROLES.includes(role)) throw httpError(400, 'Vai trò không hợp lệ');
+    db.prepare('UPDATE product_columns SET role = NULL WHERE role = ?').run(role);
+  }
+  db.prepare('UPDATE product_columns SET role = ? WHERE col = ?').run(role || null, col);
+  // Giá và tồn kho phải là cột số để tính toán.
+  if (role === 'price' || role === 'stock') db.prepare("UPDATE product_columns SET type = 'REAL' WHERE col = ?").run(col);
+}
+
+function updateColumn(col, patch) {
+  const cur = db.prepare('SELECT * FROM product_columns WHERE col = ?').get(col);
+  if (!cur) throw httpError(404, 'Không tìm thấy cột');
+  return transaction(() => {
+    if (patch.label !== undefined) {
+      const label = String(patch.label).trim();
+      if (!label) throw httpError(400, 'Tên cột không được để trống');
+      db.prepare('UPDATE product_columns SET label = ? WHERE col = ?').run(label, col);
+    }
+    if (patch.type !== undefined) db.prepare('UPDATE product_columns SET type = ? WHERE col = ?').run(patch.type === 'REAL' ? 'REAL' : 'TEXT', col);
+    if (patch.visible !== undefined) db.prepare('UPDATE product_columns SET visible = ? WHERE col = ?').run(patch.visible ? 1 : 0, col);
+    if (patch.position !== undefined) db.prepare('UPDATE product_columns SET position = ? WHERE col = ?').run(Number(patch.position) || 0, col);
+    if (patch.role !== undefined) setRole(col, patch.role);
+    return db.prepare('SELECT * FROM product_columns WHERE col = ?').get(col);
+  });
+}
+
+function reorderColumns(order) {
+  transaction(() => {
+    const stmt = db.prepare('UPDATE product_columns SET position = ? WHERE col = ?');
+    order.forEach((col, i) => stmt.run(i, String(col)));
+  });
+}
+
+function dropColumn(col) {
+  const cur = db.prepare('SELECT * FROM product_columns WHERE col = ?').get(col);
+  if (!cur) throw httpError(404, 'Không tìm thấy cột');
+  transaction(() => {
+    db.exec(`ALTER TABLE products DROP COLUMN ${qid(col)}`);
+    db.prepare('DELETE FROM product_columns WHERE col = ?').run(col);
+  });
+}
+
+function seedDefaultColumns() {
+  if (db.prepare('SELECT COUNT(*) AS n FROM product_columns').get().n > 0) return;
+  transaction(() => {
+    addColumn('Mã SP', 'TEXT', 'sku');
+    addColumn('Tên sản phẩm', 'TEXT', 'name');
+    addColumn('ĐVT', 'TEXT', 'unit');
+    addColumn('Giá bán', 'REAL', 'price');
+    addColumn('Tồn kho', 'REAL', 'stock');
+  });
+}
+
+// ---------- sản phẩm ----------
+function listProducts() {
+  return db.prepare('SELECT * FROM products ORDER BY id').all();
+}
+
+function getProduct(id) {
+  return db.prepare('SELECT * FROM products WHERE id = ?').get(Number(id)) || null;
+}
+
+function cleanValues(values) {
+  const cols = getColumns();
+  const out = {};
+  for (const c of cols) {
+    if (Object.prototype.hasOwnProperty.call(values || {}, c.col)) out[c.col] = coerce(values[c.col], c.type);
+  }
+  return out;
+}
+
+function insertProduct(values) {
+  const keys = Object.keys(values);
+  const t = now();
+  const sql = `INSERT INTO products (created_at, updated_at${keys.map((k) => ', ' + qid(k)).join('')}) VALUES (?, ?${keys.map(() => ', ?').join('')})`;
+  return Number(db.prepare(sql).run(t, t, ...keys.map((k) => values[k])).lastInsertRowid);
+}
+
+function patchProduct(id, values) {
+  const keys = Object.keys(values);
+  if (!keys.length) return;
+  const sql = `UPDATE products SET updated_at = ?${keys.map((k) => `, ${qid(k)} = ?`).join('')} WHERE id = ?`;
+  db.prepare(sql).run(now(), ...keys.map((k) => values[k]), Number(id));
+}
+
+function createProduct(values) {
+  const clean = cleanValues(values);
+  const name = roleColumn('name');
+  if (name && !clean[name.col]) throw httpError(400, 'Vui lòng nhập tên sản phẩm');
+  return transaction(() => {
+    const id = insertProduct(clean);
+    const stock = roleColumn('stock');
+    if (stock && typeof clean[stock.col] === 'number' && clean[stock.col] !== 0) {
+      logMove(id, clean[stock.col], clean[stock.col], 'Tồn đầu kỳ', null);
+    }
+    return getProduct(id);
+  });
+}
+
+function updateProduct(id, values) {
+  const cur = getProduct(id);
+  if (!cur) throw httpError(404, 'Không tìm thấy sản phẩm');
+  const clean = cleanValues(values);
+  return transaction(() => {
+    const stock = roleColumn('stock');
+    if (stock && stock.col in clean) {
+      const before = Number(cur[stock.col]) || 0;
+      const after = Number(clean[stock.col]) || 0;
+      if (after !== before) logMove(cur.id, after - before, after, 'Sửa trực tiếp', null);
+    }
+    patchProduct(id, clean);
+    return getProduct(id);
+  });
+}
+
+function deleteProducts(ids) {
+  transaction(() => {
+    const stmt = db.prepare('DELETE FROM products WHERE id = ?');
+    for (const id of ids) stmt.run(Number(id));
+  });
+}
+
+function logMove(productId, delta, balance, reason, orderId) {
+  db.prepare('INSERT INTO stock_moves (product_id, delta, balance, reason, order_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(productId, delta, balance, reason || null, orderId || null, now());
+}
+
+function changeStock(productId, delta, reason, orderId) {
+  const stock = roleColumn('stock');
+  if (!stock) return null;
+  const p = getProduct(productId);
+  if (!p) return null;
+  const balance = (Number(p[stock.col]) || 0) + delta;
+  db.prepare(`UPDATE products SET ${qid(stock.col)} = ?, updated_at = ? WHERE id = ?`).run(balance, now(), p.id);
+  logMove(p.id, delta, balance, reason, orderId);
+  return balance;
+}
+
+function adjustStock(id, { mode, amount, reason }) {
+  const stock = roleColumn('stock');
+  if (!stock) throw httpError(400, 'Chưa có cột nào được gán vai trò "Tồn kho". Vào Quản lý cột để gán.');
+  const p = getProduct(id);
+  if (!p) throw httpError(404, 'Không tìm thấy sản phẩm');
+  const n = parseNumber(amount);
+  if (Number.isNaN(n)) throw httpError(400, 'Số lượng không hợp lệ');
+  const cur = Number(p[stock.col]) || 0;
+  let delta;
+  if (mode === 'in') delta = Math.abs(n);
+  else if (mode === 'out') delta = -Math.abs(n);
+  else if (mode === 'set') delta = n - cur;
+  else throw httpError(400, 'Kiểu điều chỉnh không hợp lệ');
+  const label = { in: 'Nhập kho', out: 'Xuất kho', set: 'Kiểm kê' }[mode];
+  return transaction(() => {
+    if (delta !== 0) changeStock(p.id, delta, reason ? `${label}: ${reason}` : label, null);
+    return getProduct(id);
+  });
+}
+
+function stockMoves(id) {
+  return db.prepare(`SELECT m.*, o.code AS order_code FROM stock_moves m LEFT JOIN orders o ON o.id = m.order_id
+    WHERE m.product_id = ? ORDER BY m.id DESC LIMIT 100`).all(Number(id));
+}
+
+/**
+ * Nhập sản phẩm từ dữ liệu Excel đã được trình duyệt đọc ra.
+ * columns: [{ header, type: 'TEXT'|'REAL', role, include }], rows: mảng các mảng giá trị theo thứ tự columns.
+ * mode: 'merge' (cập nhật theo Mã/Tên, thêm mới nếu chưa có) | 'append' (thêm tất cả) | 'replace' (xóa hết, dựng lại cột theo Excel).
+ */
+function importProducts({ mode, columns, rows }) {
+  if (!Array.isArray(columns) || !Array.isArray(rows)) throw httpError(400, 'Dữ liệu import không hợp lệ');
+  if (!['merge', 'append', 'replace'].includes(mode)) mode = 'merge';
+  // Kho chưa có sản phẩm nào: dựng cột đúng theo file Excel thay vì giữ các cột mặc định rỗng.
+  const rebuild = mode === 'replace' || db.prepare('SELECT COUNT(*) AS n FROM products').get().n === 0;
+  const used = columns.map((c, i) => ({ ...c, index: i })).filter((c) => c.include !== false && String(c.header ?? '').trim());
+  if (!used.length) throw httpError(400, 'Không có cột nào được chọn để nhập');
+
+  const roleSeen = new Set();
+  for (const c of used) {
+    if (c.role && !ROLES.includes(c.role)) c.role = null;
+    if (c.role && roleSeen.has(c.role)) throw httpError(400, `Vai trò "${c.role}" được gán cho nhiều cột`);
+    if (c.role) roleSeen.add(c.role);
+  }
+
+  return transaction(() => {
+    const stats = { inserted: 0, updated: 0, skipped: 0, columnsAdded: [] };
+
+    if (rebuild) {
+      db.exec('DROP TABLE products');
+      db.exec('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, updated_at TEXT)');
+      db.exec('DELETE FROM product_columns');
+      db.exec('UPDATE order_items SET product_id = NULL');
+      db.exec('DELETE FROM stock_moves');
+    }
+
+    // Ghép cột Excel với cột có sẵn theo nhãn (không dấu, không phân biệt hoa thường); chưa có thì tạo mới.
+    const byLabel = new Map(getColumns().map((c) => [normLabel(c.label), c]));
+    for (const c of used) {
+      const header = String(c.header).trim();
+      const existing = byLabel.get(normLabel(header));
+      const type = c.role === 'price' || c.role === 'stock' ? 'REAL' : c.type === 'REAL' ? 'REAL' : 'TEXT';
+      if (existing) {
+        c.col = existing.col;
+        c.colType = existing.type;
+        if (c.role && existing.role !== c.role) setRole(existing.col, c.role);
+        if (c.role) c.colType = db.prepare('SELECT type FROM product_columns WHERE col = ?').get(existing.col).type;
+      } else {
+        c.col = addColumn(header, type, c.role || null);
+        c.colType = type;
+        byLabel.set(normLabel(header), { col: c.col, label: header, type });
+        stats.columnsAdded.push(header);
+      }
+    }
+
+    // Khóa để cập nhật: ưu tiên Mã SP, sau đó Tên SP.
+    const keyRole = ['sku', 'name'].map(roleColumn).find((r) => r && used.some((c) => c.col === r.col)) || null;
+    const keyUsed = !!keyRole;
+    const index = new Map();
+    if (mode === 'merge' && keyUsed) {
+      for (const p of db.prepare(`SELECT id, ${qid(keyRole.col)} AS k FROM products`).all()) {
+        if (p.k !== null && p.k !== undefined) index.set(normLabel(p.k), p.id);
+      }
+    }
+    const stockCol = roleColumn('stock');
+
+    for (const row of rows) {
+      if (!Array.isArray(row)) { stats.skipped++; continue; }
+      const values = {};
+      let hasValue = false;
+      for (const c of used) {
+        const v = coerce(row[c.index], c.colType);
+        if (v !== null) hasValue = true;
+        values[c.col] = v;
+      }
+      if (!hasValue) { stats.skipped++; continue; }
+
+      const key = keyUsed ? values[keyRole.col] : null;
+      const existingId = mode === 'merge' && key !== null && key !== undefined ? index.get(normLabel(key)) : undefined;
+      if (existingId) {
+        // Chỉ ghi đè các ô có giá trị, ô trống trong Excel giữ nguyên dữ liệu cũ.
+        const patch = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null));
+        if (stockCol && stockCol.col in patch) {
+          const before = Number(getProduct(existingId)[stockCol.col]) || 0;
+          const after = Number(patch[stockCol.col]) || 0;
+          if (before !== after) logMove(existingId, after - before, after, 'Import Excel', null);
+        }
+        patchProduct(existingId, patch);
+        stats.updated++;
+      } else {
+        const id = insertProduct(values);
+        if (stockCol && typeof values[stockCol.col] === 'number' && values[stockCol.col] !== 0) {
+          logMove(id, values[stockCol.col], values[stockCol.col], 'Import Excel', null);
+        }
+        if (key !== null && key !== undefined) index.set(normLabel(key), id);
+        stats.inserted++;
+      }
+    }
+    return stats;
+  });
+}
+
+// ---------- mã QR ngân hàng ----------
+function listQr() {
+  return db.prepare('SELECT * FROM bank_qr ORDER BY is_default DESC, id').all();
+}
+
+function getQr(id) {
+  return db.prepare('SELECT * FROM bank_qr WHERE id = ?').get(Number(id)) || null;
+}
+
+function saveQr(id, data) {
+  const label = String(data.label ?? '').trim();
+  if (!label) throw httpError(400, 'Vui lòng đặt tên cho mã QR');
+  const image = data.image ? String(data.image) : null;
+  if (image && !/^data:image\/(png|jpe?g|gif|webp);base64,/.test(image)) throw httpError(400, 'Ảnh QR không hợp lệ');
+  return transaction(() => {
+    const fields = [label, data.bank || null, data.account_no || null, data.account_name || null];
+    if (id) {
+      if (!getQr(id)) throw httpError(404, 'Không tìm thấy mã QR');
+      if (image) db.prepare('UPDATE bank_qr SET label=?, bank=?, account_no=?, account_name=?, image=? WHERE id=?').run(...fields, image, Number(id));
+      else db.prepare('UPDATE bank_qr SET label=?, bank=?, account_no=?, account_name=? WHERE id=?').run(...fields, Number(id));
+    } else {
+      if (!image) throw httpError(400, 'Vui lòng chọn ảnh mã QR');
+      id = Number(db.prepare('INSERT INTO bank_qr (label, bank, account_no, account_name, image, created_at) VALUES (?,?,?,?,?,?)').run(...fields, image, now()).lastInsertRowid);
+    }
+    const noDefault = db.prepare('SELECT COUNT(*) AS n FROM bank_qr WHERE is_default = 1').get().n === 0;
+    if (data.is_default || noDefault) {
+      db.exec('UPDATE bank_qr SET is_default = 0');
+      db.prepare('UPDATE bank_qr SET is_default = 1 WHERE id = ?').run(Number(id));
+    }
+    return getQr(id);
+  });
+}
+
+function deleteQr(id) {
+  transaction(() => {
+    db.prepare('DELETE FROM bank_qr WHERE id = ?').run(Number(id));
+    if (db.prepare('SELECT COUNT(*) AS n FROM bank_qr WHERE is_default = 1').get().n === 0) {
+      db.exec('UPDATE bank_qr SET is_default = 1 WHERE id = (SELECT MIN(id) FROM bank_qr)');
+    }
+  });
+}
+
+// ---------- đơn hàng ----------
+function nextOrderCode(createdAt) {
+  const ymd = createdAt.slice(2, 10).replace(/-/g, '');
+  const prefix = `HD${ymd}-`;
+  const last = db.prepare('SELECT code FROM orders WHERE code LIKE ? ORDER BY code DESC LIMIT 1').get(prefix + '%');
+  const seq = last ? parseInt(last.code.slice(prefix.length), 10) + 1 : 1;
+  return prefix + String(seq).padStart(3, '0');
+}
+
+function getOrder(id) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(id));
+  if (!o) return null;
+  o.items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY position, id').all(o.id);
+  o.qr = o.qr_id ? getQr(o.qr_id) : null;
+  return o;
+}
+
+function createOrder(data) {
+  const items = Array.isArray(data.items) ? data.items : [];
+  const clean = items
+    .map((it) => ({
+      product_id: it.product_id ? Number(it.product_id) : null,
+      name: String(it.name ?? '').trim(),
+      unit: it.unit ? String(it.unit).trim() : null,
+      qty: parseNumber(it.qty),
+      price: parseNumber(it.price),
+    }))
+    .filter((it) => it.name);
+  if (!clean.length) throw httpError(400, 'Đơn hàng chưa có sản phẩm');
+  for (const it of clean) {
+    if (Number.isNaN(it.qty) || it.qty <= 0) throw httpError(400, `Số lượng của "${it.name}" không hợp lệ`);
+    if (Number.isNaN(it.price) || it.price < 0) throw httpError(400, `Giá của "${it.name}" không hợp lệ`);
+  }
+  const method = METHODS.includes(data.method) ? data.method : 'cash';
+  const status = STATUSES.includes(data.status) ? data.status : method === 'debt' ? 'unpaid' : 'paid';
+  let qrId = null;
+  if (method === 'transfer') {
+    qrId = data.qr_id ? Number(data.qr_id) : null;
+    if (qrId && !getQr(qrId)) throw httpError(400, 'Mã QR đã chọn không tồn tại');
+  }
+
+  return transaction(() => {
+    const t = now();
+    const code = nextOrderCode(t);
+    const total = clean.reduce((s, it) => s + Math.round(it.qty * it.price), 0);
+    const id = Number(db.prepare(`INSERT INTO orders (code, created_at, customer_name, customer_phone, customer_address, note, method, status, qr_id, total, paid_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      code, t,
+      data.customer_name ? String(data.customer_name).trim() : null,
+      data.customer_phone ? String(data.customer_phone).trim() : null,
+      data.customer_address ? String(data.customer_address).trim() : null,
+      data.note ? String(data.note).trim() : null,
+      method, status, qrId, total, status === 'paid' ? t : null, t,
+    ).lastInsertRowid);
+    const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, unit, qty, price, amount, position) VALUES (?,?,?,?,?,?,?,?)');
+    clean.forEach((it, i) => {
+      const productId = it.product_id && getProduct(it.product_id) ? it.product_id : null;
+      ins.run(id, productId, it.name, it.unit, it.qty, it.price, Math.round(it.qty * it.price), i);
+      if (productId) changeStock(productId, -it.qty, 'Bán hàng', id);
+    });
+    return getOrder(id);
+  });
+}
+
+function updateOrder(id, data) {
+  const o = getOrder(id);
+  if (!o) throw httpError(404, 'Không tìm thấy đơn hàng');
+  const t = now();
+  return transaction(() => {
+    if (data.status !== undefined) {
+      if (!STATUSES.includes(data.status)) throw httpError(400, 'Trạng thái không hợp lệ');
+      if (data.status !== o.status) {
+        db.prepare('UPDATE orders SET status = ?, paid_at = ?, updated_at = ? WHERE id = ?')
+          .run(data.status, data.status === 'paid' ? t : null, t, o.id);
+      }
+    }
+    if (data.method !== undefined) {
+      if (!METHODS.includes(data.method)) throw httpError(400, 'Phương thức không hợp lệ');
+      const qrId = data.method === 'transfer' ? (data.qr_id ? Number(data.qr_id) : o.qr_id) : null;
+      db.prepare('UPDATE orders SET method = ?, qr_id = ?, updated_at = ? WHERE id = ?').run(data.method, qrId, t, o.id);
+    } else if (data.qr_id !== undefined && o.method === 'transfer') {
+      db.prepare('UPDATE orders SET qr_id = ?, updated_at = ? WHERE id = ?').run(data.qr_id ? Number(data.qr_id) : null, t, o.id);
+    }
+    for (const f of ['customer_name', 'customer_phone', 'customer_address', 'note']) {
+      if (data[f] !== undefined) db.prepare(`UPDATE orders SET ${f} = ?, updated_at = ? WHERE id = ?`).run(data[f] ? String(data[f]).trim() : null, t, o.id);
+    }
+    return getOrder(o.id);
+  });
+}
+
+function bulkStatus(ids, status) {
+  if (!STATUSES.includes(status)) throw httpError(400, 'Trạng thái không hợp lệ');
+  const t = now();
+  transaction(() => {
+    const stmt = db.prepare('UPDATE orders SET status = ?, paid_at = ?, updated_at = ? WHERE id = ? AND status <> ?');
+    for (const id of ids) stmt.run(status, status === 'paid' ? t : null, t, Number(id), status);
+  });
+}
+
+function deleteOrder(id, restoreStock = true) {
+  const o = getOrder(id);
+  if (!o) throw httpError(404, 'Không tìm thấy đơn hàng');
+  transaction(() => {
+    if (restoreStock) {
+      for (const it of o.items) if (it.product_id) changeStock(it.product_id, it.qty, `Hủy đơn ${o.code}`, null);
+    }
+    db.prepare('UPDATE stock_moves SET order_id = NULL WHERE order_id = ?').run(o.id);
+    db.prepare('DELETE FROM orders WHERE id = ?').run(o.id);
+  });
+}
+
+function markPrinted(id) {
+  db.prepare('UPDATE orders SET print_count = print_count + 1 WHERE id = ?').run(Number(id));
+  return getOrder(id);
+}
+
+function listOrders(q = {}) {
+  const where = [];
+  const args = [];
+  if (q.method && METHODS.includes(q.method)) { where.push('method = ?'); args.push(q.method); }
+  const statuses = String(q.status || '').split(',').filter((s) => STATUSES.includes(s));
+  if (statuses.length === 1) { where.push('status = ?'); args.push(statuses[0]); }
+  if (q.from) { where.push('created_at >= ?'); args.push(String(q.from) + ' 00:00:00'); }
+  if (q.to) { where.push('created_at <= ?'); args.push(String(q.to) + ' 23:59:59'); }
+  const sql = `SELECT o.*, (SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.id) AS item_count,
+      (SELECT group_concat(name, ', ') FROM (SELECT name FROM order_items i WHERE i.order_id = o.id ORDER BY position LIMIT 4)) AS item_names
+    FROM orders o ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY o.created_at DESC, o.id DESC LIMIT ?`;
+  let rows = db.prepare(sql).all(...args, Math.min(Number(q.limit) || 1000, 5000));
+  if (q.q) {
+    const needle = normLabel(q.q);
+    rows = rows.filter((o) => normLabel(`${o.code} ${o.customer_name || ''} ${o.customer_phone || ''} ${o.item_names || ''}`).includes(needle));
+  }
+  return rows;
+}
+
+function orderCounts() {
+  return db.prepare('SELECT method, status, COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM orders GROUP BY method, status').all();
+}
+
+// ---------- thống kê ----------
+function pad(n) { return String(n).padStart(2, '0'); }
+
+function stats({ period = 'day', date }) {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : now().slice(0, 10);
+  const [y, m] = d.split('-').map(Number);
+  let from, to, series;
+  if (period === 'year') {
+    from = `${y}-01-01`; to = `${y}-12-31`;
+    series = { group: "substr(created_at,1,7)", keys: Array.from({ length: 12 }, (_, i) => `${y}-${pad(i + 1)}`) };
+  } else if (period === 'month') {
+    const days = new Date(y, m, 0).getDate();
+    from = `${y}-${pad(m)}-01`; to = `${y}-${pad(m)}-${pad(days)}`;
+    series = { group: "substr(created_at,1,10)", keys: Array.from({ length: days }, (_, i) => `${y}-${pad(m)}-${pad(i + 1)}`) };
+  } else {
+    period = 'day';
+    from = to = d;
+    // Ngày: biểu đồ 14 ngày gần nhất tính đến ngày được chọn.
+    const keys = [];
+    for (let i = 13; i >= 0; i--) {
+      const x = new Date(y, m - 1, Number(d.slice(8, 10)) - i);
+      keys.push(`${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`);
+    }
+    series = { group: "substr(created_at,1,10)", keys };
+  }
+  const range = [from + ' 00:00:00', to + ' 23:59:59'];
+  const summary = db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(total),0) AS revenue,
+      COALESCE(SUM(CASE WHEN status='paid' THEN total END),0) AS paid,
+      COALESCE(SUM(CASE WHEN status='unpaid' THEN total END),0) AS unpaid
+    FROM orders WHERE created_at BETWEEN ? AND ?`).get(...range);
+  const byMethod = db.prepare(`SELECT method, status, COUNT(*) AS n, COALESCE(SUM(total),0) AS total
+    FROM orders WHERE created_at BETWEEN ? AND ? GROUP BY method, status`).all(...range);
+  const sFrom = series.keys[0].length === 7 ? series.keys[0] + '-01 00:00:00' : series.keys[0] + ' 00:00:00';
+  const lastKey = series.keys[series.keys.length - 1];
+  const sTo = lastKey.length === 7 ? `${lastKey}-31 23:59:59` : lastKey + ' 23:59:59';
+  const raw = db.prepare(`SELECT ${series.group} AS k, COUNT(*) AS orders, COALESCE(SUM(total),0) AS revenue,
+      COALESCE(SUM(CASE WHEN status='paid' THEN total END),0) AS paid
+    FROM orders WHERE created_at BETWEEN ? AND ? GROUP BY k`).all(sFrom, sTo);
+  const map = new Map(raw.map((r) => [r.k, r]));
+  const top = db.prepare(`SELECT i.name, SUM(i.qty) AS qty, SUM(i.amount) AS amount FROM order_items i
+    JOIN orders o ON o.id = i.order_id WHERE o.created_at BETWEEN ? AND ? GROUP BY lower(i.name) ORDER BY amount DESC LIMIT 8`).all(...range);
+  const debt = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM orders WHERE status = 'unpaid'`).get();
+  const recent = db.prepare(`SELECT id, code, created_at, customer_name, method, status, total FROM orders
+    WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 8`).all(...range);
+  return {
+    period, date: d, from, to, summary, byMethod, top, debt, recent,
+    series: series.keys.map((k) => ({ key: k, revenue: map.get(k)?.revenue || 0, paid: map.get(k)?.paid || 0, orders: map.get(k)?.orders || 0 })),
+  };
+}
+
+// ---------- cài đặt ----------
+function getSettings() {
+  const out = { ...DEFAULT_SETTINGS };
+  for (const r of db.prepare('SELECT key, value FROM settings').all()) if (r.key in DEFAULT_SETTINGS) out[r.key] = r.value;
+  return out;
+}
+
+function saveSettings(patch) {
+  transaction(() => {
+    const stmt = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    for (const [k, v] of Object.entries(patch || {})) if (k in DEFAULT_SETTINGS) stmt.run(k, v === null || v === undefined ? '' : String(v));
+  });
+  return getSettings();
+}
+
+function backupTo(file) {
+  if (fs.existsSync(file)) fs.unlinkSync(file);
+  db.prepare('VACUUM INTO ?').run(file);
+}
+
+seedDefaultColumns();
+
+module.exports = {
+  DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
+  getColumns, roleColumn, addColumn, updateColumn, reorderColumns, dropColumn,
+  listProducts, getProduct, createProduct, updateProduct, deleteProducts, adjustStock, stockMoves, importProducts,
+  listQr, getQr, saveQr, deleteQr,
+  createOrder, getOrder, updateOrder, bulkStatus, deleteOrder, markPrinted, listOrders, orderCounts,
+  stats, getSettings, saveSettings, backupTo,
+};

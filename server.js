@@ -1,0 +1,160 @@
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const db = require('./src/db');
+const printer = require('./src/printer');
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const MAX_BODY = 30 * 1024 * 1024;
+
+const STATIC = {
+  '/vendor/xlsx.full.min.js': path.join(__dirname, 'node_modules', 'xlsx', 'dist', 'xlsx.full.min.js'),
+};
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+};
+
+// ---------- router tối giản ----------
+const routes = [];
+function route(method, pattern, handler) {
+  const keys = [];
+  const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
+  routes.push({ method, re, keys, handler });
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) { reject(db.httpError(413, 'Dữ liệu gửi lên quá lớn')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(db.httpError(400, 'JSON không hợp lệ')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function send(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+function serveFile(res, file) {
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Không tìm thấy'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+// ---------- API ----------
+route('GET', '/api/bootstrap', () => ({
+  columns: db.getColumns(), products: db.listProducts(), qr: db.listQr(), settings: db.getSettings(), roles: db.ROLES,
+}));
+
+route('GET', '/api/products', () => ({ columns: db.getColumns(), products: db.listProducts() }));
+route('POST', '/api/products', ({ body }) => db.createProduct(body));
+route('PUT', '/api/products/:id', ({ params, body }) => db.updateProduct(params.id, body));
+route('DELETE', '/api/products/:id', ({ params }) => { db.deleteProducts([params.id]); return { ok: true }; });
+route('POST', '/api/products/delete', ({ body }) => { db.deleteProducts(Array.isArray(body.ids) ? body.ids : []); return { ok: true }; });
+route('POST', '/api/products/:id/stock', ({ params, body }) => db.adjustStock(params.id, body));
+route('GET', '/api/products/:id/moves', ({ params }) => db.stockMoves(params.id));
+route('POST', '/api/products/import', ({ body }) => db.importProducts(body));
+
+route('GET', '/api/columns', () => db.getColumns());
+route('POST', '/api/columns', ({ body }) => { const col = db.addColumn(body.label, body.type, body.role); return db.getColumns().find((c) => c.col === col); });
+route('PUT', '/api/columns/order', ({ body }) => { db.reorderColumns(Array.isArray(body.order) ? body.order : []); return db.getColumns(); });
+route('PUT', '/api/columns/:col', ({ params, body }) => db.updateColumn(params.col, body));
+route('DELETE', '/api/columns/:col', ({ params }) => { db.dropColumn(params.col); return { ok: true }; });
+
+route('GET', '/api/orders', ({ query }) => ({ orders: db.listOrders(query), counts: db.orderCounts() }));
+route('POST', '/api/orders', ({ body }) => db.createOrder(body));
+route('POST', '/api/orders/status', ({ body }) => { db.bulkStatus(Array.isArray(body.ids) ? body.ids : [], body.status); return { ok: true }; });
+route('GET', '/api/orders/:id', ({ params }) => {
+  const o = db.getOrder(params.id);
+  if (!o) throw db.httpError(404, 'Không tìm thấy đơn hàng');
+  return o;
+});
+route('PUT', '/api/orders/:id', ({ params, body }) => db.updateOrder(params.id, body));
+route('DELETE', '/api/orders/:id', ({ params, query }) => { db.deleteOrder(params.id, query.restore !== '0'); return { ok: true }; });
+route('POST', '/api/orders/:id/printed', ({ params }) => db.markPrinted(params.id));
+route('POST', '/api/orders/:id/print', async ({ params }) => {
+  const o = db.getOrder(params.id);
+  if (!o) throw db.httpError(404, 'Không tìm thấy đơn hàng');
+  await printer.send(o, db.getSettings());
+  return db.markPrinted(o.id);
+});
+route('GET', '/api/orders/:id/receipt.txt', ({ params, res }) => {
+  const o = db.getOrder(params.id);
+  if (!o) throw db.httpError(404, 'Không tìm thấy đơn hàng');
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end(printer.buildReceiptText(o, db.getSettings()));
+});
+
+route('GET', '/api/stats', ({ query }) => db.stats(query));
+
+route('GET', '/api/qr', () => db.listQr());
+route('POST', '/api/qr', ({ body }) => db.saveQr(null, body));
+route('PUT', '/api/qr/:id', ({ params, body }) => db.saveQr(params.id, body));
+route('DELETE', '/api/qr/:id', ({ params }) => { db.deleteQr(params.id); return { ok: true }; });
+
+route('GET', '/api/settings', () => db.getSettings());
+route('PUT', '/api/settings', ({ body }) => db.saveSettings(body));
+
+route('GET', '/api/backup', ({ res }) => {
+  const file = path.join(os.tmpdir(), `hv-store-backup-${process.pid}.db`);
+  db.backupTo(file);
+  const stamp = db.now().replace(/[: ]/g, '-');
+  res.writeHead(200, { 'Content-Type': 'application/vnd.sqlite3', 'Content-Disposition': `attachment; filename="hv-store-${stamp}.db"` });
+  fs.createReadStream(file).on('close', () => fs.unlink(file, () => {})).pipe(res);
+});
+
+// ---------- máy chủ ----------
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const pathname = decodeURIComponent(url.pathname);
+  try {
+    if (pathname.startsWith('/api/')) {
+      const r = routes.find((x) => x.method === req.method && x.re.test(pathname));
+      if (!r) return send(res, 404, { error: 'API không tồn tại' });
+      const m = pathname.match(r.re);
+      const params = Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]]));
+      const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : {};
+      const result = await r.handler({ req, res, params, body, query: Object.fromEntries(url.searchParams) });
+      if (!res.headersSent) send(res, 200, result ?? { ok: true });
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed' });
+    if (STATIC[pathname]) return serveFile(res, STATIC[pathname]);
+    const file = path.normalize(path.join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname));
+    if (!file.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(403); return res.end(); }
+    serveFile(res, file);
+  } catch (e) {
+    const status = e.status || (/constraint|SQLITE/i.test(e.message) ? 400 : 500);
+    if (status === 500) console.error(e);
+    if (!res.headersSent) send(res, status, { error: e.message || 'Lỗi máy chủ' });
+    else res.end();
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`HV Plastics Store đang chạy:`);
+  console.log(`  Máy này:   http://localhost:${PORT}`);
+  if (HOST === '0.0.0.0') {
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const n of list || []) if (n.family === 'IPv4' && !n.internal) console.log(`  Mạng LAN:  http://${n.address}:${PORT}`);
+    }
+  }
+  console.log(`  Dữ liệu:   ${db.DB_PATH}`);
+});

@@ -1,0 +1,41 @@
+/* Hóa đơn: dùng chung cho xem trước trên màn hình và bản in. Luôn đen trên nền trắng như giấy in. */
+.invoice { background: #fff; color: #000; font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; line-height: 1.4; padding: 14px 12px; margin: 0 auto; }
+.invoice.paper-80mm { width: 76mm; }
+.invoice.paper-58mm { width: 54mm; font-size: 11px; padding: 10px 6px; }
+.invoice.paper-A5 { width: 140mm; font-size: 13px; padding: 20px; }
+.invoice * { color: #000; }
+.inv-center { text-align: center; }
+.inv-store { font-size: 1.35em; font-weight: 800; text-transform: uppercase; letter-spacing: .3px; }
+.inv-title { font-size: 1.2em; font-weight: 800; margin-top: 8px; letter-spacing: .5px; }
+.inv-sep { border-top: 1px dashed #000; margin: 8px 0; }
+.inv-meta { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.inv-table { width: 100%; border-collapse: collapse; }
+.inv-table th { font-weight: 700; border-bottom: 1px solid #000; padding: 3px 2px; text-align: left; font-size: .92em; }
+.inv-table td { padding: 4px 2px; vertical-align: top; border-bottom: 1px dotted #999; }
+.inv-table tr:last-child td { border-bottom: 0; }
+.inv-table .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inv-table .c { text-align: center; white-space: nowrap; }
+.inv-table .inv-unit { font-size: .88em; }
+.inv-total { display: flex; justify-content: space-between; font-size: 1.25em; font-weight: 800; margin-top: 4px; }
+.inv-words { font-style: italic; font-size: .92em; margin-top: 2px; }
+.inv-row { display: flex; justify-content: space-between; gap: 8px; }
+.inv-qr { text-align: center; margin-top: 8px; }
+.inv-qr img { width: 46mm; max-width: 100%; height: auto; display: block; margin: 4px auto; }
+.paper-58mm .inv-qr img { width: 40mm; }
+.inv-footer { text-align: center; margin-top: 8px; font-style: italic; }
+.inv-debt { margin-top: 10px; border: 2px solid #000; text-align: center; font-weight: 800; font-size: 1.25em; padding: 6px; letter-spacing: 1px; }
+.inv-debt small { display: block; font-size: .65em; font-weight: 600; letter-spacing: 0; }
+.inv-status { display: inline-block; border: 1px solid #000; padding: 0 6px; font-weight: 700; font-size: .9em; }
+
+/* Ô sửa trực tiếp trong bản xem trước khi tạo đơn */
+.invoice input.inv-input { width: 100%; border: 1px solid transparent; background: #f4f4f4; border-radius: 3px; padding: 1px 3px; font: inherit; color: #000; text-align: right; font-variant-numeric: tabular-nums; }
+.invoice input.inv-input.name { text-align: left; background: transparent; }
+.invoice input.inv-input:hover { border-color: #bbb; }
+.invoice input.inv-input:focus { outline: none; border-color: #000; background: #fff; }
+.invoice .inv-name-row td { border-bottom: 0; padding-bottom: 0; }
+.invoice .row { display: flex; align-items: center; }
+.invoice .nowrap { white-space: nowrap; }
+.invoice .inv-del { border: 0; background: none; cursor: pointer; color: #999; padding: 0 2px; font-size: 15px; line-height: 1; }
+.invoice .inv-del:hover { color: #c00; }
+.invoice .inv-warn { color: #b45309; font-size: .85em; }
+.invoice .inv-empty { text-align: center; color: #888; padding: 18px 0; }

@@ -1,0 +1,81 @@
+// Bộ nhớ đệm dữ liệu dùng chung giữa các màn hình.
+import { api } from './api.js';
+import { norm, parseNum } from './utils.js';
+
+export const ROLE_LABELS = {
+  name: 'Tên sản phẩm', price: 'Giá bán', stock: 'Tồn kho', sku: 'Mã sản phẩm', category: 'Danh mục', unit: 'Đơn vị tính',
+};
+
+export const store = {
+  columns: [],
+  products: [],
+  qr: [],
+  settings: {},
+  searchIndex: new Map(),
+
+  async load() {
+    const d = await api.get('/api/bootstrap');
+    this.columns = d.columns;
+    this.qr = d.qr;
+    this.settings = d.settings;
+    this.setProducts(d.products);
+  },
+  async reloadProducts() {
+    const d = await api.get('/api/products');
+    this.columns = d.columns;
+    this.setProducts(d.products);
+  },
+  async reloadQr() { this.qr = await api.get('/api/qr'); },
+  setProducts(list) {
+    this.products = list;
+    this.searchIndex = new Map(list.map((p) => [p.id, this.buildIndex(p)]));
+  },
+  upsertProduct(p) {
+    const i = this.products.findIndex((x) => x.id === p.id);
+    if (i >= 0) this.products[i] = p; else this.products.push(p);
+    this.searchIndex.set(p.id, this.buildIndex(p));
+  },
+  removeProducts(ids) {
+    const set = new Set(ids.map(Number));
+    this.products = this.products.filter((p) => !set.has(p.id));
+    for (const id of set) this.searchIndex.delete(id);
+  },
+  buildIndex(p) {
+    // Tìm trên mọi cột văn bản, tên sản phẩm được ưu tiên khi xếp hạng.
+    return { name: norm(this.name(p)), all: norm(this.columns.map((c) => p[c.col]).filter((v) => v !== null && v !== undefined).join(' | ')) };
+  },
+
+  col(role) { return this.columns.find((c) => c.role === role)?.col || null; },
+  value(p, role) { const c = this.col(role); return c ? p[c] : null; },
+  name(p) {
+    const v = this.value(p, 'name');
+    if (v !== null && v !== undefined && v !== '') return String(v);
+    const firstText = this.columns.find((c) => c.type === 'TEXT' && p[c.col]);
+    return firstText ? String(p[firstText.col]) : `Sản phẩm #${p.id}`;
+  },
+  price(p) { const n = parseNum(this.value(p, 'price')); return Number.isNaN(n) ? null : n; },
+  stock(p) { const n = parseNum(this.value(p, 'stock')); return Number.isNaN(n) ? null : n; },
+  unit(p) { const v = this.value(p, 'unit'); return v ? String(v) : ''; },
+  sku(p) { const v = this.value(p, 'sku'); return v ? String(v) : ''; },
+  lowStock() { const n = Number(this.settings.low_stock); return Number.isFinite(n) ? n : 5; },
+
+  /** Tìm kiếm không dấu: mọi từ khóa phải xuất hiện; khớp ở tên/đầu tên được xếp trước. */
+  search(query, limit = 30) {
+    const q = norm(query);
+    if (!q) return [];
+    const words = q.split(' ');
+    const out = [];
+    for (const p of this.products) {
+      const idx = this.searchIndex.get(p.id);
+      if (!idx || !words.every((w) => idx.all.includes(w))) continue;
+      let score = 0;
+      if (idx.name === q) score += 100;
+      if (idx.name.startsWith(q)) score += 50;
+      if (words.every((w) => idx.name.includes(w))) score += 20;
+      if (norm(this.sku(p)) === q) score += 80;
+      score -= idx.name.length / 100;
+      out.push({ p, score });
+    }
+    return out.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.p);
+  },
+};
