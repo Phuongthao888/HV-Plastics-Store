@@ -8,6 +8,12 @@ Dữ liệu lưu trong SQLite (`data/store.db`), không cần cài cơ sở dữ
 
 Yêu cầu Node.js **22.13 trở lên** (dùng module `node:sqlite` có sẵn).
 
+**Cách nhanh (Windows):** double-click `start.bat`. Lần đầu tự cài thư viện, sau đó tự mở trình duyệt. Giữ cửa sổ đen mở trong lúc dùng.
+
+> Không mở trực tiếp file `index.html` bằng double-click: ứng dụng cần máy chủ để đọc/ghi SQLite. Nếu lỡ mở, trang sẽ hướng dẫn và tự chuyển sang `http://localhost:3000` khi máy chủ đang chạy.
+
+Hoặc chạy bằng lệnh:
+
 ```bash
 npm install
 npm start
