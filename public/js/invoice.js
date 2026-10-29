@@ -1,0 +1,90 @@
+// Dựng hóa đơn HTML — dùng chung cho xem trước khi tạo đơn, xem lại đơn và bản in.
+import { esc, fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
+import { store } from './store.js';
+
+const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
+
+/**
+ * order: { code, created_at, customer_*, note, method, status, items:[{name, unit, qty, price, amount, stock?}], total, qr }
+ * editable: hiển thị ô nhập cho tên/SL/đơn giá (màn hình tạo đơn).
+ */
+export function renderInvoice(order, { editable = false, settings = store.settings } = {}) {
+  const items = order.items || [];
+  const total = order.total ?? items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
+  const totalQty = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const paper = settings.paper || '80mm';
+
+  const rows = items.length
+    ? items.map((it, i) => {
+      const amount = Math.round((Number(it.qty) || 0) * (Number(it.price) || 0));
+      if (!editable) {
+        return `<tr>
+          <td>${esc(it.name)}${it.unit ? ` <span class="inv-unit">(${esc(it.unit)})</span>` : ''}</td>
+          <td class="c">${fmtNum(it.qty)}</td>
+          <td class="r">${money(it.price)}</td>
+          <td class="r">${money(amount)}</td>
+        </tr>`;
+      }
+      const warn = it.stock !== null && it.stock !== undefined && Number(it.qty) > it.stock
+        ? `<div class="inv-warn">Tồn kho chỉ còn ${fmtNum(it.stock)}</div>` : '';
+      // Kiểu hóa đơn nhiệt: tên một dòng riêng, SL × đơn giá = thành tiền ở dòng dưới.
+      return `<tr data-i="${i}" class="inv-name-row">
+        <td colspan="4"><div class="row" style="gap:4px;flex-wrap:nowrap"><input class="inv-input name" data-f="name" value="${esc(it.name)}" aria-label="Tên sản phẩm">${it.unit ? `<span class="inv-unit nowrap">(${esc(it.unit)})</span>` : ''}</div>${warn}</td>
+        <td style="width:16px"><button class="inv-del" data-del title="Bỏ sản phẩm này">×</button></td>
+      </tr>
+      <tr data-i="${i}">
+        <td></td>
+        <td class="c" style="width:56px"><input class="inv-input" data-f="qty" value="${esc(fmtNum(it.qty))}" inputmode="decimal" aria-label="Số lượng"></td>
+        <td class="r" style="width:88px"><input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá"></td>
+        <td class="r" data-amount>${money(amount)}</td>
+        <td></td>
+      </tr>`;
+    }).join('')
+    : `<tr><td colspan="${editable ? 5 : 4}" class="inv-empty">Chưa có sản phẩm. Tìm và chọn sản phẩm ở bên trái.</td></tr>`;
+
+  const qr = order.method === 'transfer' ? order.qr : null;
+  const statusLine = order.method !== 'debt' && order.status
+    ? `<div class="inv-row"><span>Trạng thái:</span><span class="inv-status">${order.status === 'paid' ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}</span></div>` : '';
+
+  return `<div class="invoice paper-${esc(paper)}">
+    <div class="inv-center">
+      <div class="inv-store">${esc(settings.store_name || '')}</div>
+      ${settings.store_address ? `<div>${esc(settings.store_address)}</div>` : ''}
+      ${settings.store_phone ? `<div>ĐT: ${esc(settings.store_phone)}</div>` : ''}
+      <div class="inv-title">${esc(settings.invoice_title || 'HÓA ĐƠN BÁN HÀNG')}</div>
+    </div>
+    <div class="inv-meta" style="margin-top:6px"><span>Số: <b>${esc(order.code || '(chưa lưu)')}</b></span><span>${esc(fmtDate(order.created_at) || fmtDate(nowStr()))}</span></div>
+    ${order.customer_name ? `<div>Khách hàng: <b>${esc(order.customer_name)}</b></div>` : ''}
+    ${order.customer_phone ? `<div>SĐT: ${esc(order.customer_phone)}</div>` : ''}
+    ${order.customer_address ? `<div>Địa chỉ: ${esc(order.customer_address)}</div>` : ''}
+    <div class="inv-sep"></div>
+    <table class="inv-table">
+      <thead><tr><th>Sản phẩm</th><th class="c">SL</th><th class="r">Đơn giá</th><th class="r">T.Tiền</th>${editable ? '<th></th>' : ''}</tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="inv-sep"></div>
+    <div class="inv-row"><span>Tổng số lượng:</span><span data-qty>${fmtNum(totalQty)}</span></div>
+    <div class="inv-total"><span>TỔNG CỘNG</span><span data-total>${money(total)} đ</span></div>
+    <div class="inv-words" data-words>${esc(numberToWords(total))}</div>
+    <div class="inv-sep"></div>
+    <div class="inv-row"><span>Thanh toán:</span><b>${esc(METHODS[order.method] || '')}</b></div>
+    ${statusLine}
+    ${qr ? `<div class="inv-qr">
+      <div><b>QUÉT MÃ ĐỂ CHUYỂN KHOẢN</b></div>
+      ${qr.image ? `<img src="${esc(qr.image)}" alt="QR ${esc(qr.label)}">` : ''}
+      ${qr.bank ? `<div>Ngân hàng: <b>${esc(qr.bank)}</b></div>` : ''}
+      ${qr.account_no ? `<div>STK: <b>${esc(qr.account_no)}</b></div>` : ''}
+      ${qr.account_name ? `<div>Chủ TK: ${esc(qr.account_name)}</div>` : ''}
+      ${order.code ? `<div>Nội dung: <b>${esc(order.code)}</b></div>` : ''}
+    </div>` : ''}
+    ${order.note ? `<div style="margin-top:6px">Ghi chú: ${esc(order.note)}</div>` : ''}
+    ${settings.invoice_footer ? `<div class="inv-footer">${esc(settings.invoice_footer)}</div>` : ''}
+    ${order.method === 'debt' ? `<div class="inv-debt">CÔNG NỢ<small>Khách hàng thanh toán sau · ${order.status === 'paid' ? 'Đã tất toán' : 'Chưa thanh toán'}</small></div>` : ''}
+  </div>`;
+}
+
+function nowStr() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}

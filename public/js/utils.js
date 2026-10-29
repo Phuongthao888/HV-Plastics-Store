@@ -1,0 +1,195 @@
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+export const METHODS = { cash: 'Tiền mặt', transfer: 'Chuyển khoản', debt: 'Công nợ' };
+export const STATUSES = { paid: 'Đã thanh toán', unpaid: 'Chưa thanh toán' };
+
+export function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Bỏ dấu tiếng Việt + chữ thường để tìm kiếm không dấu, không phân biệt hoa thường.
+export function norm(s) {
+  return String(s ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function parseNum(v) {
+  if (typeof v === 'number') return v;
+  if (v === null || v === undefined) return NaN;
+  let s = String(v).trim().replace(/\s|₫|vnđ|vnd|đ/gi, '');
+  if (s === '') return NaN;
+  if (/^-?\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, '');
+  else if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(,\d{3})+\.\d+$/.test(s)) s = s.replace(/,/g, '');
+  else s = s.replace(',', '.');
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+
+const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 });
+export const fmtNum = (n) => (n === null || n === undefined || n === '' || Number.isNaN(Number(n)) ? '' : nf.format(Number(n)));
+export const fmtMoney = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0)) + ' ₫';
+export const fmtMoneyShort = (n) => {
+  n = Number(n) || 0;
+  if (Math.abs(n) >= 1e9) return nf.format(+(n / 1e9).toFixed(2)) + ' tỷ';
+  if (Math.abs(n) >= 1e6) return nf.format(+(n / 1e6).toFixed(1)) + ' tr';
+  if (Math.abs(n) >= 1e3) return nf.format(Math.round(n / 1e3)) + 'k';
+  return nf.format(n);
+};
+
+export function fmtDate(s, withTime = true) {
+  if (!s) return '';
+  const [d, t] = String(s).split(' ');
+  const [y, m, day] = d.split('-');
+  return `${day}/${m}/${y}` + (withTime && t ? ' ' + t.slice(0, 5) : '');
+}
+
+export function today() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = 'toast' + (type === 'error' ? ' error' : '');
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), type === 'error' ? 5000 : 2800);
+}
+
+export function debounce(fn, ms = 200) {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+
+/** Hộp thoại. body: chuỗi HTML hoặc Node. actions: [{label, cls, onClick(close) -> false để giữ mở}] */
+export function modal({ title, body, actions = [], wide = false, onClose }) {
+  const back = document.createElement('div');
+  back.className = 'modal-backdrop';
+  back.innerHTML = `<div class="modal${wide ? ' wide' : ''}" role="dialog" aria-modal="true">
+    <div class="modal-head"><h3>${esc(title)}</h3><button class="btn btn-ghost btn-icon" data-x aria-label="Đóng">
+      <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="modal-body"></div>
+    ${actions.length ? '<div class="modal-foot"></div>' : ''}
+  </div>`;
+  const bodyEl = $('.modal-body', back);
+  if (typeof body === 'string') bodyEl.innerHTML = body; else if (body) bodyEl.appendChild(body);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    back.remove();
+    document.removeEventListener('keydown', onKey);
+    onClose?.();
+  };
+  const onKey = (e) => { if (e.key === 'Escape' && document.body.lastElementChild === back) close(); };
+  document.addEventListener('keydown', onKey);
+  $('[data-x]', back).onclick = close;
+  back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
+  const foot = $('.modal-foot', back);
+  for (const a of actions) {
+    const b = document.createElement('button');
+    b.className = 'btn ' + (a.cls || '');
+    b.type = 'button';
+    b.textContent = a.label;
+    b.onclick = async () => {
+      if (!a.onClick) return close();
+      b.disabled = true;
+      try { if ((await a.onClick(close, back)) !== false) close(); } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; }
+    };
+    foot.appendChild(b);
+  }
+  document.body.appendChild(back);
+  setTimeout(() => {
+    if (!back.contains(document.activeElement)) $('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea', bodyEl)?.focus();
+  }, 30);
+  return { el: back, body: bodyEl, close };
+}
+
+export function confirmBox(message, { okLabel = 'Đồng ý', danger = false } = {}) {
+  return new Promise((resolve) => {
+    let ok = false;
+    modal({
+      title: 'Xác nhận',
+      body: `<p style="margin:0">${esc(message)}</p>`,
+      actions: [
+        { label: 'Hủy' },
+        { label: okLabel, cls: danger ? 'btn-primary btn-danger' : 'btn-primary', onClick: () => { ok = true; } },
+      ],
+      onClose: () => resolve(ok),
+    });
+  });
+}
+
+export function statusBadge(status) {
+  return status === 'paid'
+    ? `<span class="badge badge-ok">${STATUSES.paid}</span>`
+    : `<span class="badge badge-warn">${STATUSES.unpaid}</span>`;
+}
+
+export function methodBadge(method) {
+  const cls = { cash: '', transfer: 'badge-info', debt: 'badge-bad' }[method] ?? '';
+  return `<span class="badge ${cls}">${esc(METHODS[method] || method)}</span>`;
+}
+
+// Gắn định dạng tiền cho ô nhập: gõ số tự do, rời ô thì thêm dấu chấm phân cách nghìn.
+export function moneyInput(el) {
+  el.setAttribute('inputmode', 'numeric');
+  el.addEventListener('blur', () => {
+    const n = parseNum(el.value);
+    if (!Number.isNaN(n)) el.value = new Intl.NumberFormat('vi-VN').format(n);
+  });
+  el.addEventListener('focus', () => el.select());
+}
+
+export function download(filename, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Đọc số thành chữ tiếng Việt (dùng cho dòng "Bằng chữ" trên hóa đơn).
+const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+function readTriple(n, full) {
+  const h = Math.floor(n / 100), t = Math.floor((n % 100) / 10), u = n % 10;
+  const out = [];
+  if (full || h > 0) out.push(DIGITS[h], 'trăm');
+  if (t > 1) {
+    out.push(DIGITS[t], 'mươi');
+    if (u === 1) out.push('mốt'); else if (u === 5) out.push('lăm'); else if (u === 4) out.push('tư'); else if (u > 0) out.push(DIGITS[u]);
+  } else if (t === 1) {
+    out.push('mười');
+    if (u === 5) out.push('lăm'); else if (u > 0) out.push(DIGITS[u]);
+  } else if (u > 0) {
+    if (full || h > 0) out.push('lẻ');
+    out.push(DIGITS[u]);
+  }
+  return out.join(' ');
+}
+export function numberToWords(num) {
+  num = Math.round(Math.abs(Number(num) || 0));
+  if (num === 0) return 'Không đồng';
+  const units = ['', 'nghìn', 'triệu', 'tỷ'];
+  const groups = [];
+  while (num > 0) { groups.push(num % 1000); num = Math.floor(num / 1000); }
+  const parts = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i];
+    if (g === 0) continue;
+    const unit = units[i] || '';
+    parts.push(readTriple(g, i < groups.length - 1) + (unit ? ' ' + unit : ''));
+  }
+  const s = parts.join(' ').replace(/\s+/g, ' ').trim() + ' đồng';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
