@@ -209,6 +209,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .table tr.selected td { background: var(--hover); }
 .table tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 .text-bad { color: var(--bad); }
+.seg-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 2px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .debt-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; }
 .debt-list { max-height: calc(100vh - 290px); }
@@ -284,7 +285,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .qr-opt.active .qr-check { display: grid; }
 .status-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-width: 66%; }
 .status-row { display: flex; gap: 10px; align-items: flex-start; }
-.status-row .status-pick { flex: 2; max-width: none; }
+.status-row .status-pick { flex: 0 1 66%; max-width: none; }
 .prepaid { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .prepaid .input { padding-top: 7px; padding-bottom: 7px; }
 .status-pick button { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 8px; padding: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
