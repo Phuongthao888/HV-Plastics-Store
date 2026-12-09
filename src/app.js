@@ -74,6 +74,7 @@ route('GET', '/api/me', ({ req }) => ({ user: auth.currentUser(req), authEnabled
 // ---------- API ----------
 route('GET', '/api/bootstrap', ({ req }) => ({
   columns: db.getColumns(), products: db.listProducts(), qr: db.listQr(), settings: db.getSettings(), roles: db.ROLES,
+  customers: db.listCustomers(),
   user: auth.currentUser(req), authEnabled: auth.ENABLED, sync: sheets.status(),
 }));
 route('GET', '/api/sync', () => sheets.status());
@@ -117,6 +118,12 @@ route('GET', '/api/orders/:id/receipt.txt', ({ params, res }) => {
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end(printer.buildReceiptText(o, db.getSettings()));
 });
+
+route('GET', '/api/customers', () => db.listCustomers());
+route('POST', '/api/customers', ({ body }) => db.createCustomer(body));
+route('GET', '/api/customers/:id', ({ params }) => db.customerDetail(params.id));
+route('PUT', '/api/customers/:id', ({ params, body }) => db.updateCustomer(params.id, body));
+route('DELETE', '/api/customers/:id', ({ params }) => { db.deleteCustomer(params.id); return { ok: true }; });
 
 route('GET', '/api/stats', ({ query }) => db.stats(query));
 

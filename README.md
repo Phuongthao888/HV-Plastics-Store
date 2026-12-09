@@ -63,6 +63,13 @@ Lưu ý:
 
 Máy chủ từ chối khởi động trên Render nếu thiếu `APP_PASSWORD` hoặc thiếu nơi lưu dữ liệu bền vững. Gói Free tự ngủ sau 15 phút không dùng, lần mở sau chờ khoảng 1 phút; trước khi ngủ ứng dụng ghi nốt dữ liệu lên Sheet. In hóa đơn trên Render dùng cách *Qua trình duyệt*.
 
+## Khách hàng
+
+- Màn **Khách hàng**: danh sách kèm số đơn, tổng mua, công nợ, ngày mua gần nhất; xem lịch sử đơn của từng khách; thêm / sửa / xóa.
+- Ở màn Bán hàng, gõ tên hoặc vài số điện thoại là gợi ý khách cũ. Tìm gần đúng: không dấu, viết tắt đầu chữ (“ng v an”), gõ liền (“glinh”), sai 1 chữ (“lihn”).
+- Khách chưa có: chọn “+ Thêm khách hàng mới” để lưu ngay, hoặc cứ lưu đơn — khách được tự thêm vào danh sách. Trùng số điện thoại (hoặc trùng tên khi không có SĐT) thì dùng lại khách cũ.
+- Lần đầu chạy bản có khách hàng, khách được tạo tự động từ tên/SĐT trong các đơn cũ.
+
 ## Nhập Excel không cố định cột
 
 - File có cột gì thì hệ thống tạo đúng cột đó trong bảng `products` của SQLite (ví dụ "Màu sắc", "Kích thước", "Nhà cung cấp"…). Cột đã có (trùng tên, không phân biệt dấu/hoa thường) thì được cập nhật.

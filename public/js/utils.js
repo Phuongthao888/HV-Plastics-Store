@@ -20,6 +20,48 @@ export function norm(s) {
     .trim();
 }
 
+// Hai từ khác nhau tối đa 1 lỗi gõ (thiếu, thừa, sai hoặc đảo 2 ký tự liền nhau).
+function oneTypo(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true; // sai 1 ký tự
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2); // đảo 2 ký tự
+  }
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+/**
+ * Điểm khớp gần đúng giữa từ khóa và một chuỗi (cả hai đã qua norm()). Trả về null nếu không khớp.
+ * Ưu tiên: trùng hẳn > bắt đầu bằng > đủ các từ > đầu chữ theo thứ tự ("ng v an" ~ "nguyen van an")
+ * > ký tự theo thứ tự ("glinh" ~ "gia linh") > gõ sai 1 chữ mỗi từ ("lihn" ~ "linh").
+ */
+export function fuzzyScore(q, text) {
+  if (!q || !text) return null;
+  if (text === q) return 1000;
+  if (text.startsWith(q)) return 800 - text.length;
+  const words = q.split(' ');
+  const tw = text.split(' ');
+  if (words.every((w) => text.includes(w))) {
+    return 500 + 20 * words.filter((w) => tw.some((t) => t.startsWith(w))).length - text.length;
+  }
+  let j = 0;
+  if (words.every((w) => { while (j < tw.length && !tw[j].startsWith(w)) j++; return j++ < tw.length; })) return 300 - text.length;
+  const qc = q.replace(/ /g, '');
+  const tc = text.replace(/ /g, '');
+  if (qc.length >= 3) {
+    let i = 0, gaps = 0, last = -1;
+    for (let k = 0; k < tc.length && i < qc.length; k++) {
+      if (tc[k] === qc[i]) { if (last >= 0 && k !== last + 1) gaps++; last = k; i++; }
+    }
+    if (i === qc.length && gaps <= Math.max(2, qc.length / 2)) return 200 - gaps * 10 - text.length / 10;
+  }
+  if (words.every((w) => tw.some((t) => (w.length >= 3 ? oneTypo(w, t) || t.startsWith(w) : t.startsWith(w))))) return 100 - text.length / 10;
+  return null;
+}
+
 export function parseNum(v) {
   if (typeof v === 'number') return v;
   if (v === null || v === undefined) return NaN;

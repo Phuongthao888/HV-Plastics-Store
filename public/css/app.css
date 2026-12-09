@@ -170,6 +170,9 @@ table.table { width: 100%; border-collapse: collapse; }
 .manual-form .input { min-width: 0; }
 .results-head { padding: 7px 12px; font-size: 12px; color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--border); position: sticky; top: 0; }
 .search-box { position: relative; }
+.ac { position: relative; }
+.table tr.clickable { cursor: pointer; }
+.ac .results { max-height: 320px; }
 .search-box .input { height: 44px; font-size: 15px; padding-left: 40px; }
 .search-box > svg { position: absolute; left: 12px; top: 13px; color: var(--muted); }
 .results { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.14); z-index: 20; max-height: 380px; overflow-y: auto; }

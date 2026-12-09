@@ -14,7 +14,7 @@ let activeIndex = 0;
 let results = [];
 
 function emptyDraft() {
-  return { items: [], method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
+  return { items: [], method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (d && Array.isArray(d.items)) return { ...emptyDraft(), ...d }; } catch { /* bỏ qua */ }
@@ -36,6 +36,7 @@ function draftOrder() {
 export function render(el) {
   root = el;
   if (draft.qr_id && !store.qr.some((q) => q.id === draft.qr_id)) draft.qr_id = defaultQrId();
+  if (draft.customer_id && !store.customers.some((c) => c.id === draft.customer_id)) draft.customer_id = null;
   // Cập nhật tồn kho mới nhất cho các dòng đang có trong đơn nháp.
   for (const it of draft.items) {
     if (!it.product_id) continue;
@@ -65,10 +66,16 @@ export function render(el) {
         </div>
 
         <div class="card">
-          <div class="card-title">Khách hàng <span class="small muted" id="cust-hint"></span></div>
+          <div class="card-title"><span class="row" style="gap:8px">Khách hàng <span id="cust-badge"></span></span>
+            <span class="row" style="gap:8px"><span class="small muted" id="cust-hint"></span>
+            <button class="btn btn-sm btn-ghost hidden" type="button" id="cust-clear">Đổi khách</button></span></div>
           <div class="form-grid" id="cust-form">
-            <label class="field"><span>Tên khách hàng</span><input class="input" name="customer_name" value="${esc(draft.customer_name)}"></label>
-            <label class="field"><span>Số điện thoại</span><input class="input" name="customer_phone" value="${esc(draft.customer_phone)}" inputmode="tel"></label>
+            <label class="field"><span>Tên khách hàng</span><div class="ac">
+              <input class="input" name="customer_name" value="${esc(draft.customer_name)}" placeholder="Gõ tên gần đúng để tìm khách cũ" autocomplete="off" spellcheck="false">
+              <div class="results hidden" data-ac="customer_name"></div></div></label>
+            <label class="field"><span>Số điện thoại</span><div class="ac">
+              <input class="input" name="customer_phone" value="${esc(draft.customer_phone)}" inputmode="tel" placeholder="Gõ vài số để tìm" autocomplete="off">
+              <div class="results hidden" data-ac="customer_phone"></div></div></label>
             <label class="field"><span>Địa chỉ</span><input class="input" name="customer_address" value="${esc(draft.customer_address)}"></label>
             <label class="field"><span>Ghi chú trên hóa đơn</span><input class="input" name="note" value="${esc(draft.note)}"></label>
           </div>
@@ -292,13 +299,116 @@ function bindManual() {
   });
 }
 
+// ---------- khách hàng ----------
+const CUST_FIELDS = { customer_name: 'name', customer_phone: 'phone', customer_address: 'address' };
+
+function linkedCustomer() {
+  return draft.customer_id ? store.customers.find((c) => c.id === draft.customer_id) || null : null;
+}
+
+function renderCustomerState() {
+  const c = linkedCustomer();
+  const badge = $('#cust-badge', root);
+  if (c) {
+    const extra = [c.order_count ? `${c.order_count} đơn` : 'chưa có đơn', c.debt > 0 ? `nợ ${fmtMoney(c.debt)}` : ''].filter(Boolean).join(' · ');
+    badge.innerHTML = `<span class="badge badge-ok">${c.order_count ? 'Khách quen' : 'Đã lưu khách'}</span> <span class="small muted">${esc(extra)}</span>`;
+  } else if (draft.customer_name.trim()) {
+    badge.innerHTML = '<span class="badge badge-info">Khách mới</span> <span class="small muted">tự lưu vào danh sách khi lưu đơn</span>';
+  } else badge.innerHTML = '';
+  $('#cust-clear', root).classList.toggle('hidden', !(c || draft.customer_name || draft.customer_phone || draft.customer_address));
+}
+
+function fillCustomer(c) {
+  draft.customer_id = c.id;
+  for (const [f, k] of Object.entries(CUST_FIELDS)) {
+    draft[f] = c[k] || '';
+    $(`#cust-form [name=${f}]`, root).value = draft[f];
+  }
+  saveDraft();
+  renderCustomerState();
+  refreshInvoiceHeader();
+}
+
+async function addCustomer() {
+  try {
+    const c = await api.post('/api/customers', { name: draft.customer_name, phone: draft.customer_phone, address: draft.customer_address });
+    store.upsertCustomer(c);
+    fillCustomer(store.customers.find((x) => x.id === c.id) || c);
+    toast(c.existing ? `“${c.name}” đã có trong danh sách, dùng khách có sẵn` : `Đã thêm khách hàng “${c.name}”`);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
 function bindCustomer() {
-  $('#cust-form', root).addEventListener('input', (e) => {
-    if (!e.target.name) return;
-    draft[e.target.name] = e.target.value;
+  const form = $('#cust-form', root);
+  let acResults = [];
+  let acIndex = 0;
+  let acBox = null;
+
+  const close = () => { acBox?.classList.add('hidden'); acBox = null; };
+  const show = (input) => {
+    const box = $(`[data-ac="${input.name}"]`, form);
+    const q = input.value.trim();
+    acResults = q ? store.searchCustomers(q, 8) : [];
+    const canAdd = input.name === 'customer_name' && q && !linkedCustomer()
+      && !store.customers.some((c) => c._name === norm(q));
+    if (!acResults.length && !canAdd) { box.classList.add('hidden'); return; }
+    acIndex = 0;
+    box.innerHTML = acResults.map((c, i) => `<div class="result${i === 0 ? ' active' : ''}" data-i="${i}">
+        <div class="grow"><div class="bold">${esc(c.name)}</div>
+        <div class="result-meta">${esc([c.phone, c.address].filter(Boolean).join(' · ') || 'Chưa có SĐT, địa chỉ')}</div></div>
+        ${c.debt > 0 ? `<span class="badge badge-warn">Nợ ${fmtMoney(c.debt)}</span>` : ''}
+        <span class="small muted nowrap">${c.order_count || 0} đơn</span>
+      </div>`).join('') + (canAdd ? `<div class="result${acResults.length ? '' : ' active'}" data-i="${acResults.length}">
+        <div class="grow"><div>+ Thêm khách hàng mới “<b>${esc(q)}</b>”</div>
+        <div class="result-meta">Lưu vào danh sách khách hàng cùng SĐT, địa chỉ đang nhập</div></div></div>` : '');
+    box.classList.remove('hidden');
+    acBox = box;
+  };
+  const pick = (i) => {
+    close();
+    if (i < acResults.length) { fillCustomer(acResults[i]); $('#cust-form [name=note]', root).focus(); }
+    else addCustomer();
+  };
+
+  form.addEventListener('input', (e) => {
+    const f = e.target.name;
+    if (!f) return;
+    draft[f] = e.target.value;
+    // Sửa tên/SĐT khác với khách đã chọn thì coi như khách khác.
+    const c = linkedCustomer();
+    if (c && f in CUST_FIELDS && f !== 'customer_address' && norm(e.target.value) !== norm(c[CUST_FIELDS[f]] || '')) draft.customer_id = null;
     saveDraft();
+    renderCustomerState();
     refreshInvoiceHeader();
+    if (f === 'customer_name' || f === 'customer_phone') show(e.target);
   });
+  form.addEventListener('keydown', (e) => {
+    if (!acBox || !e.target.closest('.ac')) return;
+    const n = $$('.result', acBox).length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      acIndex = (acIndex + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+      $$('.result', acBox).forEach((r, i) => r.classList.toggle('active', i === acIndex));
+      $('.result.active', acBox)?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') { e.preventDefault(); pick(acIndex); }
+    else if (e.key === 'Escape') close();
+  });
+  form.addEventListener('mousedown', (e) => {
+    const r = e.target.closest('.ac .result');
+    if (!r) return;
+    e.preventDefault();
+    pick(Number(r.dataset.i));
+  });
+  form.addEventListener('focusout', () => setTimeout(() => { if (!form.contains(document.activeElement)) close(); else if (acBox && !acBox.parentElement.contains(document.activeElement)) close(); }, 120));
+  $('#cust-clear', root).onclick = () => {
+    draft.customer_id = null;
+    for (const f of [...Object.keys(CUST_FIELDS), 'note']) { draft[f] = ''; $(`#cust-form [name=${f}]`, root).value = ''; }
+    saveDraft();
+    renderCustomerState();
+    refreshInvoiceHeader();
+    $('#cust-form [name=customer_name]', root).focus();
+  };
+  renderCustomerState();
 }
 
 // ---------- hóa đơn xem trước (sửa trực tiếp) ----------
@@ -414,11 +524,11 @@ async function submit(print) {
     const order = await api.post('/api/orders', {
       items: draft.items.map(({ product_id, name, unit, qty, price }) => ({ product_id, name, unit, qty, price })),
       method: draft.method, status: draft.status, qr_id: draft.method === 'transfer' ? draft.qr_id : null,
-      customer_name: draft.customer_name, customer_phone: draft.customer_phone, customer_address: draft.customer_address, note: draft.note,
+      customer_id: draft.customer_id, customer_name: draft.customer_name, customer_phone: draft.customer_phone, customer_address: draft.customer_address, note: draft.note,
     });
     draft = emptyDraft();
     saveDraft();
-    await store.reloadProducts().catch(() => {});
+    await Promise.all([store.reloadProducts(), store.reloadCustomers()]).catch(() => {});
     render(root);
     toast(`Đã lưu đơn ${order.code}`);
     if (print) await printOrder(order);

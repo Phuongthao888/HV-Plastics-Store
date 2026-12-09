@@ -1,6 +1,6 @@
 // Bộ nhớ đệm dữ liệu dùng chung giữa các màn hình.
 import { api } from './api.js';
-import { norm, parseNum } from './utils.js';
+import { norm, parseNum, fuzzyScore } from './utils.js';
 
 export const ROLE_LABELS = {
   name: 'Tên sản phẩm', price: 'Giá bán', stock: 'Tồn kho', sku: 'Mã sản phẩm', category: 'Danh mục', unit: 'Đơn vị tính',
@@ -11,6 +11,7 @@ export const store = {
   products: [],
   qr: [],
   settings: {},
+  customers: [],
   user: null,
   authEnabled: false,
   sync: null,
@@ -21,6 +22,7 @@ export const store = {
     this.columns = d.columns;
     this.qr = d.qr;
     this.settings = d.settings;
+    this.setCustomers(d.customers || []);
     this.user = d.user;
     this.authEnabled = d.authEnabled;
     this.sync = d.sync;
@@ -30,6 +32,34 @@ export const store = {
     const d = await api.get('/api/products');
     this.columns = d.columns;
     this.setProducts(d.products);
+  },
+  setCustomers(list) {
+    this.customers = list.map((c) => ({ ...c, _name: norm(c.name), _phone: String(c.phone || '').replace(/\D/g, ''), _addr: norm(c.address) }));
+  },
+  upsertCustomer(c) {
+    const list = this.customers.filter((x) => x.id !== c.id);
+    const old = this.customers.find((x) => x.id === c.id);
+    this.setCustomers([...list, { ...old, ...c }]);
+  },
+  async reloadCustomers() { this.setCustomers(await api.get('/api/customers')); },
+
+  /** Tìm khách gần đúng theo tên (không dấu, viết tắt, sai 1 chữ), SĐT (một phần số) hoặc địa chỉ. */
+  searchCustomers(query, limit = 8) {
+    const q = norm(query);
+    if (!q) return [];
+    const ph = q.replace(/\D/g, '');
+    const isPhone = ph.length >= 3 && /^[\d\s.+-]+$/.test(q);
+    const out = [];
+    for (const c of this.customers) {
+      let score = null;
+      if (isPhone) { if (c._phone.includes(ph)) score = c._phone.startsWith(ph) ? 900 : 700; }
+      else {
+        score = fuzzyScore(q, c._name);
+        if (score === null && c._addr && q.split(' ').every((w) => c._addr.includes(w))) score = 50;
+      }
+      if (score !== null) out.push({ c, score: score + Math.min(c.order_count || 0, 50) });
+    }
+    return out.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.c);
   },
   async reloadQr() { this.qr = await api.get('/api/qr'); },
   setProducts(list) {

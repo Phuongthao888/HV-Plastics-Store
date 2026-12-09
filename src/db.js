@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT,
+  address TEXT,
+  note TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
 `);
 
 const DEFAULT_SETTINGS = {
@@ -541,15 +550,16 @@ function createOrder(data) {
   return transaction(() => {
     const t = now();
     const code = nextOrderCode(t);
+    const customerId = resolveCustomer(data);
     const total = clean.reduce((s, it) => s + Math.round(it.qty * it.price), 0);
-    const id = Number(db.prepare(`INSERT INTO orders (code, created_at, customer_name, customer_phone, customer_address, note, method, status, qr_id, total, paid_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    const id = Number(db.prepare(`INSERT INTO orders (code, created_at, customer_name, customer_phone, customer_address, note, method, status, qr_id, total, paid_at, updated_at, customer_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       code, t,
       data.customer_name ? String(data.customer_name).trim() : null,
       data.customer_phone ? String(data.customer_phone).trim() : null,
       data.customer_address ? String(data.customer_address).trim() : null,
       data.note ? String(data.note).trim() : null,
-      method, status, qrId, total, status === 'paid' ? t : null, t,
+      method, status, qrId, total, status === 'paid' ? t : null, t, customerId,
     ).lastInsertRowid);
     const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, unit, qty, price, amount, position) VALUES (?,?,?,?,?,?,?,?)');
     clean.forEach((it, i) => {
@@ -636,6 +646,103 @@ function orderCounts() {
   return db.prepare('SELECT method, status, COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM orders GROUP BY method, status').all();
 }
 
+// ---------- khách hàng ----------
+const digits = (s) => String(s ?? '').replace(/\D/g, '');
+
+function cleanCustomer(data) {
+  const str = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim());
+  return { name: str(data.name), phone: str(data.phone), address: str(data.address), note: str(data.note) };
+}
+
+/** Tìm khách trùng: ưu tiên số điện thoại; không có SĐT thì so tên (không dấu, không phân biệt hoa thường). */
+function findCustomer({ name, phone }) {
+  const all = db.prepare('SELECT * FROM customers').all();
+  const ph = digits(phone);
+  if (ph) {
+    const byPhone = all.find((c) => digits(c.phone) === ph);
+    if (byPhone) return byPhone;
+  }
+  const key = normLabel(name);
+  if (!key) return null;
+  return all.find((c) => normLabel(c.name) === key && (!ph || !digits(c.phone))) || null;
+}
+
+function getCustomer(id) {
+  return db.prepare('SELECT * FROM customers WHERE id = ?').get(Number(id)) || null;
+}
+
+function listCustomers() {
+  return db.prepare(`SELECT c.*, COUNT(o.id) AS order_count, COALESCE(SUM(o.total), 0) AS total_spent,
+      COALESCE(SUM(CASE WHEN o.status = 'unpaid' THEN o.total END), 0) AS debt, MAX(o.created_at) AS last_order
+    FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY c.name COLLATE NOCASE`).all();
+}
+
+function customerDetail(id) {
+  const c = listCustomers().find((x) => x.id === Number(id));
+  if (!c) throw httpError(404, 'Không tìm thấy khách hàng');
+  c.orders = db.prepare(`SELECT id, code, created_at, method, status, total FROM orders WHERE customer_id = ?
+    ORDER BY created_at DESC, id DESC LIMIT 100`).all(c.id);
+  return c;
+}
+
+/** Thêm khách. Nếu đã có khách trùng (SĐT hoặc tên) thì trả về khách đó kèm existing: true. */
+function createCustomer(data) {
+  const c = cleanCustomer(data);
+  if (!c.name) throw httpError(400, 'Vui lòng nhập tên khách hàng');
+  const dup = findCustomer(c);
+  if (dup) return { ...dup, existing: true };
+  const t = now();
+  const id = Number(db.prepare('INSERT INTO customers (name, phone, address, note, created_at, updated_at) VALUES (?,?,?,?,?,?)')
+    .run(c.name, c.phone, c.address, c.note, t, t).lastInsertRowid);
+  return getCustomer(id);
+}
+
+function updateCustomer(id, data) {
+  const cur = getCustomer(id);
+  if (!cur) throw httpError(404, 'Không tìm thấy khách hàng');
+  const c = { ...cleanCustomer(cur), ...Object.fromEntries(Object.entries(cleanCustomer(data)).filter(([k]) => k in (data || {}))) };
+  if (!c.name) throw httpError(400, 'Vui lòng nhập tên khách hàng');
+  db.prepare('UPDATE customers SET name=?, phone=?, address=?, note=?, updated_at=? WHERE id=?').run(c.name, c.phone, c.address, c.note, now(), cur.id);
+  return getCustomer(cur.id);
+}
+
+function deleteCustomer(id) {
+  transaction(() => {
+    db.prepare('UPDATE orders SET customer_id = NULL WHERE customer_id = ?').run(Number(id));
+    db.prepare('DELETE FROM customers WHERE id = ?').run(Number(id));
+  });
+}
+
+/** Gắn đơn hàng với khách: dùng customer_id nếu có, không thì tìm theo SĐT/tên, chưa có thì tạo mới. */
+function resolveCustomer(data) {
+  const c = cleanCustomer({ name: data.customer_name, phone: data.customer_phone, address: data.customer_address });
+  let cust = data.customer_id ? getCustomer(data.customer_id) : null;
+  if (!cust) {
+    if (!c.name) return null;
+    cust = findCustomer(c) || createCustomer(c);
+  }
+  // Bổ sung thông tin còn trống của khách từ đơn hàng (không ghi đè thông tin đã có).
+  const fill = {};
+  if (!cust.phone && c.phone) fill.phone = c.phone;
+  if (!cust.address && c.address) fill.address = c.address;
+  if (Object.keys(fill).length) updateCustomer(cust.id, fill);
+  return cust.id;
+}
+
+/** Lần đầu có bảng khách hàng: thêm cột customer_id cho đơn và tạo khách từ các đơn cũ. */
+function migrateCustomers() {
+  const cols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+  if (cols.includes('customer_id')) return;
+  transaction(() => {
+    db.exec('ALTER TABLE orders ADD COLUMN customer_id INTEGER');
+    const orders = db.prepare(`SELECT id, customer_name, customer_phone, customer_address FROM orders
+      WHERE customer_name IS NOT NULL AND trim(customer_name) <> '' ORDER BY created_at, id`).all();
+    const link = db.prepare('UPDATE orders SET customer_id = ? WHERE id = ?');
+    for (const o of orders) link.run(resolveCustomer(o), o.id);
+  });
+  db.exec('CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id)');
+}
+
 // ---------- thống kê ----------
 function pad(n) { return String(n).padStart(2, '0'); }
 
@@ -707,6 +814,7 @@ function backupTo(file) {
 }
 
 seedDefaultColumns();
+migrateCustomers();
 
 module.exports = {
   conn: db, DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
@@ -714,5 +822,6 @@ module.exports = {
   listProducts, getProduct, createProduct, updateProduct, deleteProducts, adjustStock, stockMoves, importProducts,
   listQr, getQr, saveQr, deleteQr,
   createOrder, getOrder, updateOrder, bulkStatus, deleteOrder, markPrinted, listOrders, orderCounts,
+  listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer,
   stats, getSettings, saveSettings, backupTo,
 };
