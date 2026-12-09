@@ -8,10 +8,37 @@ const PAID_NOTE = {
   unpaid: 'Ngày thanh toán đã ghi trước đó sẽ bị xóa.',
 };
 
-/** Hỏi lại trước khi đổi trạng thái thanh toán của một hoặc nhiều đơn. */
-export function confirmStatus(list, status) {
-  const changing = list.filter((o) => o.status !== status);
-  if (!changing.length) return Promise.resolve(false);
+function orderDetailHtml(o, status) {
+  const qty = (n) => new Intl.NumberFormat('vi-VN').format(Number(n) || 0);
+  const cust = [o.customer_name || 'Khách lẻ', o.customer_phone, o.customer_address].filter(Boolean).map(esc).join(' · ');
+  return `<div class="cf-order">
+    <div class="cf-head">
+      <span class="mono bold">${esc(o.code)}</span>
+      <span class="small muted">${esc(fmtDate(o.created_at))}</span>
+      ${methodBadge(o.method)}
+      <span class="cf-change">${statusBadge(o.status)}<span class="muted">→</span>${statusBadge(status)}</span>
+    </div>
+    <div class="small" style="margin:4px 0 6px"><span class="muted">Khách:</span> ${cust}</div>
+    <table class="cf-items">
+      <thead><tr><th>Sản phẩm</th><th class="num">SL</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th></tr></thead>
+      <tbody>${(o.items || []).map((it) => `<tr>
+        <td>${esc(it.name)}${it.unit ? ` <span class="muted">(${esc(it.unit)})</span>` : ''}</td>
+        <td class="num">${qty(it.qty)}</td><td class="num">${fmtMoney(it.price)}</td><td class="num">${fmtMoney(it.amount)}</td>
+      </tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="3">Tổng cộng</td><td class="num">${fmtMoney(o.total)}</td></tr></tfoot>
+    </table>
+    ${o.note ? `<div class="small" style="margin-top:6px"><span class="muted">Ghi chú:</span> ${esc(o.note)}</div>` : ''}
+  </div>`;
+}
+
+/** Hỏi lại trước khi đổi trạng thái thanh toán của một hoặc nhiều đơn, kèm chi tiết từng đơn. */
+export async function confirmStatus(list, status) {
+  let changing = list.filter((o) => o.status !== status);
+  if (!changing.length) return false;
+  // Danh sách chỉ có tóm tắt: tải đủ sản phẩm của từng đơn để hiển thị.
+  if (changing.some((o) => !o.items)) {
+    try { changing = await Promise.all(changing.map((o) => (o.items ? o : api.get(`/api/orders/${o.id}`)))); } catch (e) { toast(e.message, 'error'); return false; }
+  }
   const total = changing.reduce((s, o) => s + (Number(o.total) || 0), 0);
   const msg = changing.length === 1
     ? `Chuyển đơn này từ “${STATUSES[changing[0].status]}” sang “${STATUSES[status]}”?`
@@ -20,8 +47,9 @@ export function confirmStatus(list, status) {
     title: status === 'paid' ? 'Xác nhận đã thanh toán' : 'Xác nhận chuyển về chưa thanh toán',
     okLabel: status === 'paid' ? 'Đánh dấu đã thanh toán' : 'Chuyển về chưa thanh toán',
     danger: status === 'unpaid',
-    details: changing.map(orderLine),
+    html: `<div class="cf-orders">${changing.map((o) => orderDetailHtml(o, status)).join('')}</div>`,
     note: PAID_NOTE[status],
+    wide: changing.length > 1,
   });
 }
 import { api } from '../api.js';
