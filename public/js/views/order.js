@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
 import { printOrder } from '../printer.js';
+import { qrCardBody, qrTitle } from '../qr.js';
 
 const DRAFT_KEY = 'hv-draft-order';
 const DEFAULT_STATUS = { cash: 'paid', transfer: 'unpaid', debt: 'unpaid' };
@@ -500,14 +501,8 @@ function renderPayment() {
     ? store.qr.map((q) => {
       const on = q.id === draft.qr_id;
       return `<button type="button" class="qr-opt${on ? ' active' : ''}" data-q="${q.id}" role="radio" aria-checked="${on}"
-          title="${esc([q.label, q.bank, q.account_no, q.account_name].filter(Boolean).join(' · '))}">
-        <span class="qr-thumb">${q.image ? `<img src="${esc(q.image)}" alt="">` : ''}</span>
-        <span class="qr-info">
-          <span class="qr-label">${esc(q.label)}${q.is_default ? ' <span class="badge">Mặc định</span>' : ''}</span>
-          ${q.bank ? `<span>${esc(q.bank)}</span>` : ''}
-          ${q.account_no ? `<span class="mono bold">${esc(q.account_no)}</span>` : ''}
-          ${q.account_name ? `<span class="qr-owner">${esc(q.account_name)}</span>` : ''}
-        </span>
+          title="${esc(qrTitle(q))}">
+        ${qrCardBody(q)}
         <span class="qr-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
       </button>`;
     }).join('')

@@ -239,9 +239,13 @@ table.table { width: 100%; border-collapse: collapse; }
 .paper-preview .invoice { box-shadow: 0 2px 12px rgba(0,0,0,.12); }
 
 /* QR trong cài đặt */
-.qr-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
-.qr-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
-.qr-card img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 6px; }
+.qr-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.qr-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.qr-card.is-default { border-color: var(--primary); }
+.qr-card > .row { margin-top: auto; }
+.qr-opt.qr-static { border: 0; padding: 0; cursor: default; background: none; }
+.qr-opt.qr-static:hover { border: 0; }
+.qr-static .qr-thumb { width: 76px; height: 76px; cursor: zoom-in; }
 
 /* biểu đồ */
 .chart { width: 100%; height: auto; display: block; stroke: none; stroke-width: 0; }

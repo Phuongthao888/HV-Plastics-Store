@@ -3,6 +3,7 @@ import { $, esc, toast, modal, confirmBox } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
+import { qrCardBody, qrTitle } from '../qr.js';
 import { ACCENTS, MODES, getAccent, getMode, setAccent, setMode } from '../theme.js';
 
 let root = null;
@@ -152,10 +153,8 @@ function renderSync(sync) {
 function renderQr() {
   const box = $('#qr-list', root);
   box.innerHTML = store.qr.length
-    ? store.qr.map((q) => `<div class="qr-card" data-id="${q.id}">
-        <img src="${esc(q.image)}" alt="${esc(q.label)}">
-        <div class="row"><b class="grow" style="overflow:hidden;text-overflow:ellipsis">${esc(q.label)}</b>${q.is_default ? '<span class="badge">Mặc định</span>' : ''}</div>
-        <div class="small muted">${esc([q.bank, q.account_no].filter(Boolean).join(' · '))}</div>
+    ? store.qr.map((q) => `<div class="qr-card${q.is_default ? ' is-default' : ''}" data-id="${q.id}">
+        <div class="qr-opt qr-static" title="${esc(qrTitle(q))}" data-zoom>${qrCardBody(q)}</div>
         <div class="row"><button class="btn btn-sm" data-edit>Sửa</button>${q.is_default ? '' : '<button class="btn btn-sm" data-default>Đặt mặc định</button>'}<span class="spacer"></span><button class="btn btn-sm btn-ghost btn-danger" data-del>Xóa</button></div>
       </div>`).join('')
     : '<div class="muted small">Chưa có mã QR nào.</div>';
@@ -165,6 +164,7 @@ function renderQr() {
     const q = store.qr.find((x) => x.id === Number(card.dataset.id));
     try {
       if (e.target.closest('[data-edit]')) return openQr(q);
+      if (e.target.closest('.qr-thumb') && q.image) return zoomQr(q);
       if (e.target.closest('[data-default]')) { await api.put(`/api/qr/${q.id}`, { ...q, image: null, is_default: true }); await store.reloadQr(); renderQr(); }
       if (e.target.closest('[data-del]')) {
         if (!(await confirmBox(`Xóa mã QR “${q.label}”? Hóa đơn cũ dùng mã này sẽ không còn hiển thị ảnh QR.`, { okLabel: 'Xóa', danger: true }))) return;
@@ -172,6 +172,15 @@ function renderQr() {
       }
     } catch (err) { toast(err.message, 'error'); }
   };
+}
+
+function zoomQr(q) {
+  modal({
+    title: q.label,
+    body: `<div style="text-align:center"><img src="${esc(q.image)}" alt="" style="width:280px;max-width:100%;background:#fff;border-radius:8px;padding:8px">
+      <div class="small" style="margin-top:8px">${esc([q.bank, q.account_no, q.account_name].filter(Boolean).join(' · '))}</div></div>`,
+    actions: [{ label: 'Đóng', cls: 'btn-primary' }],
+  });
 }
 
 function openQr(q) {
