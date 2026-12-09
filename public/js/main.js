@@ -24,6 +24,8 @@ function route() {
   const mod = VIEWS[name];
   current = mod;
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
+  // Thanh điều hướng dưới trên điện thoại cuộn ngang: đưa mục đang mở vào giữa.
+  $('.nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   // Đóng hộp thoại đang mở khi chuyển màn hình.
   $$('.modal-backdrop').forEach((m) => m.remove());
   try {

@@ -374,3 +374,48 @@ body.role-staff .owner-only { display: none !important; }
 body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; }
 .user-list .row { padding: 8px 0; border-bottom: 1px dashed var(--border); }
 .user-list .row:last-child { border-bottom: 0; }
+
+/* ---------- điện thoại / máy tính bảng ---------- */
+/* Màn hẹp: hóa đơn nằm dưới form. Thanh tổng tiền + nút lưu dính đáy màn hình để luôn thấy và bấm được. */
+@media (max-width: 1100px) {
+  .pos-side { display: contents; }
+  .pos-actions { position: sticky; bottom: 12px; z-index: 20; box-shadow: 0 -2px 16px rgba(0, 0, 0, .12); }
+  .pos-actions .btn { min-height: 40px; }
+}
+/* Máy tính bảng dọc: thanh bên thu gọn thành cột biểu tượng có nhãn nhỏ. */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .sidebar { width: 84px; padding: 12px 6px; }
+  .brand { justify-content: center; padding: 4px 0 16px; }
+  .brand > div:not(.brand-logo) { display: none; }
+  .nav a, .theme-btn { flex-direction: column; gap: 3px; font-size: 11px; line-height: 1.2; padding: 8px 2px; text-align: center; justify-content: center; }
+  .theme-btn { width: 100%; }
+  #logout-label { font-size: 0; }
+  #logout-label::after { content: 'Đăng xuất'; font-size: 11px; }
+  .main { padding: 20px 20px 40px; }
+}
+@media (max-width: 760px) {
+  /* Thanh điều hướng dưới: một dòng, vuốt ngang khi nhiều mục. */
+  .nav { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { flex: 1 0 64px; white-space: nowrap; }
+  /* Chữ 16px để iPhone không tự phóng to khi bấm vào ô nhập. */
+  .input, .select, textarea.input { font-size: 16px; height: 40px; }
+  .input-sm { font-size: 14px; height: 34px; }
+  .pos-actions { bottom: 66px; padding: 10px 12px; gap: 6px; }
+  .pos-total { font-size: 20px; }
+  .pos-actions .draft-state:empty { display: none; }
+  .main { padding-bottom: 96px; }
+}
+/* Màn cảm ứng: bỏ gợi ý bàn phím, nới vùng bấm trên hóa đơn. */
+@media (pointer: coarse) {
+  .pos-hint { display: none; }
+  .invoice .inv-del { padding: 6px 8px; font-size: 18px; }
+  .invoice input.inv-input { min-height: 30px; font-size: 16px; }
+  .invoice input.inv-input.name { font-size: inherit; }
+}
+/* Cột trái hẹp (máy tính bảng ngang, laptop nhỏ): tên sản phẩm mới một dòng riêng, các ô còn lại xuống dòng dưới. */
+@media (min-width: 1101px) and (max-width: 1400px) {
+  .manual-form { flex-wrap: wrap; }
+  .manual-form .grow { flex: 1 1 calc(100% - 110px); }
+  .manual-form .input:not(.grow) { flex: 1 1 60px; }
+}
