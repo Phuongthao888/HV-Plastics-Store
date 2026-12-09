@@ -41,4 +41,6 @@
 .invoice .inv-del { border: 0; background: none; cursor: pointer; color: #999; padding: 0 2px; font-size: 15px; line-height: 1; }
 .invoice .inv-del:hover { color: #c00; }
 .invoice .inv-warn { color: #b45309; font-size: .85em; }
+.invoice .inv-custom { color: #1d4ed8; font-size: .85em; }
+.invoice .inv-locked { display: inline-block; padding: 1px 3px; font-variant-numeric: tabular-nums; cursor: not-allowed; }
 .invoice .inv-empty { text-align: center; color: #888; padding: 18px 0; }

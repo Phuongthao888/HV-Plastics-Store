@@ -5,10 +5,11 @@ import { store } from './store.js';
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
 
 /**
- * order: { code, created_at, customer_*, note, method, status, items:[{name, unit, qty, price, amount, stock?}], total, qr }
+ * order: { code, created_at, customer_*, note, method, status, items:[{name, unit, qty, price, amount, stock?, list_price?}], total, qr }
  * editable: hiển thị ô nhập cho tên/SL/đơn giá (màn hình tạo đơn).
+ * priceEditable(it): khi editable, cho phép sửa đơn giá của dòng này không (mặc định: có).
  */
-export function renderInvoice(order, { editable = false, settings = store.settings } = {}) {
+export function renderInvoice(order, { editable = false, priceEditable = () => true, settings = store.settings } = {}) {
   const items = order.items || [];
   const total = order.total ?? items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
   const totalQty = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
@@ -27,15 +28,21 @@ export function renderInvoice(order, { editable = false, settings = store.settin
       }
       const warn = it.stock !== null && it.stock !== undefined && Number(it.qty) > it.stock
         ? `<div class="inv-warn">Tồn kho chỉ còn ${fmtNum(it.stock)}</div>` : '';
+      const listPrice = it.list_price ?? null;
+      const custom = listPrice !== null && Number(it.price) !== Number(listPrice)
+        ? `<div class="inv-custom">Giá riêng · niêm yết ${money(listPrice)}</div>` : '';
+      const priceCell = priceEditable(it)
+        ? `<input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá">`
+        : `<span class="inv-locked" title="Bật “Chỉnh sửa giá thủ công” để đổi giá">${money(it.price)}</span>`;
       // Kiểu hóa đơn nhiệt: tên một dòng riêng, SL × đơn giá = thành tiền ở dòng dưới.
       return `<tr data-i="${i}" class="inv-name-row">
-        <td colspan="4"><div class="row" style="gap:4px;flex-wrap:nowrap"><input class="inv-input name" data-f="name" value="${esc(it.name)}" aria-label="Tên sản phẩm">${it.unit ? `<span class="inv-unit nowrap">(${esc(it.unit)})</span>` : ''}</div>${warn}</td>
+        <td colspan="4"><div class="row" style="gap:4px;flex-wrap:nowrap"><input class="inv-input name" data-f="name" value="${esc(it.name)}" aria-label="Tên sản phẩm">${it.unit ? `<span class="inv-unit nowrap">(${esc(it.unit)})</span>` : ''}</div>${warn}${custom}</td>
         <td style="width:16px"><button class="inv-del" data-del title="Bỏ sản phẩm này">×</button></td>
       </tr>
       <tr data-i="${i}">
         <td></td>
         <td class="c" style="width:56px"><input class="inv-input" data-f="qty" value="${esc(fmtNum(it.qty))}" inputmode="decimal" aria-label="Số lượng"></td>
-        <td class="r" style="width:88px"><input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá"></td>
+        <td class="r" style="width:88px">${priceCell}</td>
         <td class="r" data-amount>${money(amount)}</td>
         <td></td>
       </tr>`;

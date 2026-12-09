@@ -16,7 +16,7 @@ let results = [];
 let currentIdx = -1; // món đang chọn trong hóa đơn (vừa thêm / đang sửa): phím + / − đổi số lượng món này
 
 function emptyDraft() {
-  return { items: [], method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
+  return { items: [], manualPrice: false, method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (d && Array.isArray(d.items)) return { ...emptyDraft(), ...d }; } catch { /* bỏ qua */ }
@@ -74,7 +74,7 @@ export function render(el) {
   for (const it of draft.items) {
     if (!it.product_id) continue;
     const p = store.products.find((x) => x.id === it.product_id);
-    if (p) it.stock = store.stock(p); else it.product_id = null;
+    if (p) { it.stock = store.stock(p); it.list_price = store.price(p); } else { it.product_id = null; it.list_price = null; }
   }
 
   el.innerHTML = `
@@ -86,7 +86,7 @@ export function render(el) {
             <input class="input" id="pos-search" placeholder="Tìm tên, mã sản phẩm… (gõ không dấu được, vd: “thau nhua 40”)" autocomplete="off" spellcheck="false">
             <div class="results hidden" id="pos-results"></div>
           </div>
-          <div class="small muted pos-hint">Bấm vào ô (hoặc ↓) để xem sản phẩm gần đây · ↑ ↓ chọn · Enter thêm vào hóa đơn
+          <div class="small muted pos-hint">Bấm vào ô để xem sản phẩm gần đây · ↑ ↓ chọn · Enter thêm
             <span class="kbd-hint" title="Phím tắt: F2 tìm sản phẩm · F4 nhập khách hàng · + / − tăng giảm số lượng món đang chọn (khi ô tìm kiếm trống) · F8 lưu đơn · F9 lưu và in"> · <span class="kbd">F2</span> tìm · <span class="kbd">F4</span> khách · <span class="kbd">+</span><span class="kbd">−</span> số lượng · <span class="kbd">F8</span> lưu · <span class="kbd">F9</span> lưu &amp; in</span></div>
           <form class="manual-form" id="manual-form" autocomplete="off">
             <span class="small bold nowrap">Sản phẩm mới</span>
@@ -132,6 +132,13 @@ export function render(el) {
       </div>
 
       <div class="pos-side">
+        <div class="price-bar">
+          <label class="switch" title="Tắt: đơn giá lấy theo giá niêm yết và bị khóa. Bật: nhập giá riêng cho khách này.">
+            <input type="checkbox" id="manual-price" role="switch" ${draft.manualPrice ? 'checked' : ''}><span class="switch-track"></span>
+            <span class="bold">Chỉnh sửa giá thủ công</span>
+          </label>
+          <span class="small muted" id="price-hint"></span>
+        </div>
         <div class="paper-preview" id="invoice-box"></div>
         <div class="card pos-actions">
           <div class="row">
@@ -155,6 +162,7 @@ export function render(el) {
   bindManual();
   bindCustomer();
   bindPayment();
+  bindManualPrice();
   renderInvoiceBox();
   renderPayment();
   $('#btn-reset', el).onclick = async () => {
@@ -328,7 +336,7 @@ function addProduct(p, { qty = 1, price } = {}) {
     currentIdx = draft.items.length;
     draft.items.push({
       key: crypto.randomUUID?.() || String(Date.now() + Math.random()),
-      product_id: p.id, name: store.name(p), unit: store.unit(p), qty, price: price ?? store.price(p) ?? 0, stock: store.stock(p),
+      product_id: p.id, name: store.name(p), unit: store.unit(p), qty, price: price ?? store.price(p) ?? 0, stock: store.stock(p), list_price: store.price(p),
     });
   }
   saveDraft();
@@ -338,7 +346,7 @@ function addProduct(p, { qty = 1, price } = {}) {
 
 function addManual({ name, unit = '', qty = 1, price = 0 }) {
   currentIdx = draft.items.length;
-  draft.items.push({ key: crypto.randomUUID?.() || String(Date.now() + Math.random()), product_id: null, name, unit, qty, price, stock: null });
+  draft.items.push({ key: crypto.randomUUID?.() || String(Date.now() + Math.random()), product_id: null, name, unit, qty, price, stock: null, list_price: null });
   saveDraft();
   renderInvoiceBox();
 }
@@ -506,11 +514,59 @@ function bindCustomer() {
   renderCustomerState();
 }
 
+// ---------- sửa giá thủ công ----------
+// Mặc định đơn giá theo giá niêm yết và bị khóa, tránh lỡ tay sửa. Bật công tắc để nhập giá riêng cho khách.
+// Sản phẩm chưa có giá niêm yết (hoặc nhập tay) luôn được nhập giá.
+function priceEditable(it) {
+  return draft.manualPrice || it.list_price === null || it.list_price === undefined;
+}
+
+const customItems = () => draft.items.filter((it) => it.list_price !== null && it.list_price !== undefined && Number(it.price) !== Number(it.list_price));
+
+function renderPriceHint() {
+  const el = $('#price-hint', root);
+  if (!el) return;
+  const n = customItems().length;
+  el.textContent = n ? `${n} sản phẩm đang dùng giá riêng` : draft.manualPrice ? 'Bấm vào đơn giá trên hóa đơn để sửa' : 'Đang dùng giá niêm yết';
+}
+
+function bindManualPrice() {
+  const cb = $('#manual-price', root);
+  cb.onchange = async () => {
+    if (cb.checked) {
+      draft.manualPrice = true;
+      saveDraft();
+      renderInvoiceBox();
+      const i = draft.items[currentIdx] ? currentIdx : draft.items.length - 1;
+      if (i >= 0) focusField(i, 'price');
+      return;
+    }
+    const custom = customItems();
+    if (custom.length) {
+      const back = await confirmBox(`Tắt sửa giá thủ công. ${custom.length} sản phẩm đang dùng giá riêng: giữ giá đã sửa hay trả về giá niêm yết?`, {
+        title: 'Tắt chỉnh sửa giá thủ công',
+        okLabel: 'Trả về giá niêm yết',
+        cancelLabel: 'Giữ giá đã sửa',
+        html: `<table class="cf-items" style="margin-top:10px">
+          <thead><tr><th>Sản phẩm</th><th class="num">Giá riêng</th><th class="num">Giá niêm yết</th></tr></thead>
+          <tbody>${custom.map((it) => `<tr><td>${esc(it.name)}</td><td class="num">${fmtMoney(it.price)}</td><td class="num">${fmtMoney(it.list_price)}</td></tr>`).join('')}</tbody>
+        </table>`,
+        note: 'Dù chọn cách nào, đơn giá sẽ bị khóa lại cho đến khi bật công tắc lần nữa.',
+      });
+      if (back) for (const it of custom) it.price = it.list_price;
+    }
+    draft.manualPrice = false;
+    saveDraft();
+    renderInvoiceBox();
+  };
+}
+
 // ---------- hóa đơn xem trước (sửa trực tiếp) ----------
 function renderInvoiceBox() {
   const box = $('#invoice-box', root);
   const order = draftOrder();
-  box.innerHTML = renderInvoice(order, { editable: true });
+  box.innerHTML = renderInvoice(order, { editable: true, priceEditable });
+  renderPriceHint();
   $('#pos-total', root).textContent = fmtMoney(order.total);
   $$('input[data-f="price"]', box).forEach(moneyInput);
   $$(`tr[data-i="${currentIdx}"]`, box).forEach((tr) => tr.classList.add('is-current'));
@@ -527,6 +583,7 @@ function renderInvoiceBox() {
       it[inp.dataset.f] = Number.isNaN(n) ? 0 : n;
       $('[data-amount]', tr).textContent = new Intl.NumberFormat('vi-VN').format(Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)));
       refreshTotals();
+      renderPriceHint();
     }
     saveDraft();
   };
