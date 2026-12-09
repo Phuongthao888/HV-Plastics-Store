@@ -1,6 +1,29 @@
 // Quản lý thanh toán: 3 danh sách theo phương thức (Tiền mặt / Chuyển khoản / Công nợ),
 // trong mỗi danh sách tích chọn xem Chưa thanh toán / Đã thanh toán, đổi trạng thái là danh sách cập nhật ngay.
 import { $, $$, esc, fmtMoney, fmtDate, toast, modal, confirmBox, debounce, download, METHODS, STATUSES, statusBadge, methodBadge } from '../utils.js';
+
+const orderLine = (o) => `${o.code} · ${o.customer_name || 'Khách lẻ'} · ${fmtMoney(o.total)}`;
+const PAID_NOTE = {
+  paid: 'Ngày thanh toán sẽ được ghi là thời điểm hiện tại.',
+  unpaid: 'Ngày thanh toán đã ghi trước đó sẽ bị xóa.',
+};
+
+/** Hỏi lại trước khi đổi trạng thái thanh toán của một hoặc nhiều đơn. */
+export function confirmStatus(list, status) {
+  const changing = list.filter((o) => o.status !== status);
+  if (!changing.length) return Promise.resolve(false);
+  const total = changing.reduce((s, o) => s + (Number(o.total) || 0), 0);
+  const msg = changing.length === 1
+    ? `Chuyển đơn này từ “${STATUSES[changing[0].status]}” sang “${STATUSES[status]}”?`
+    : `Chuyển ${changing.length} đơn (tổng ${fmtMoney(total)}) sang “${STATUSES[status]}”?`;
+  return confirmBox(msg, {
+    title: status === 'paid' ? 'Xác nhận đã thanh toán' : 'Xác nhận chuyển về chưa thanh toán',
+    okLabel: status === 'paid' ? 'Đánh dấu đã thanh toán' : 'Chuyển về chưa thanh toán',
+    danger: status === 'unpaid',
+    details: changing.map(orderLine),
+    note: PAID_NOTE[status],
+  });
+}
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
@@ -53,7 +76,10 @@ export function render(el) {
     const b = e.target.closest('[data-bulk]');
     if (!b) return;
     if (b.dataset.bulk === 'clear') { state.selected.clear(); return renderTable(); }
-    const ids = [...state.selected];
+    const picked = orders.filter((o) => state.selected.has(o.id));
+    const ids = picked.filter((o) => o.status !== b.dataset.bulk).map((o) => o.id);
+    if (!ids.length) return toast(`Các đơn đã chọn đều đang “${STATUSES[b.dataset.bulk]}”`);
+    if (!(await confirmStatus(picked, b.dataset.bulk))) return;
     try {
       await api.post('/api/orders/status', { ids, status: b.dataset.bulk });
       toast(`Đã chuyển ${ids.length} đơn sang “${STATUSES[b.dataset.bulk]}”`);
@@ -141,6 +167,7 @@ function renderTable() {
     const sBtn = e.target.closest('[data-status]');
     if (sBtn) {
       if (sBtn.dataset.status === o.status) return;
+      if (!(await confirmStatus([o], sBtn.dataset.status))) return;
       try {
         await api.put(`/api/orders/${o.id}`, { status: sBtn.dataset.status });
         toast(`${o.code} → ${STATUSES[sBtn.dataset.status]}`);
@@ -200,9 +227,15 @@ export async function openOrder(id, onChange) {
   };
   body.addEventListener('click', async (e) => {
     const s = e.target.closest('[data-s]');
-    if (s && s.dataset.s !== o.status) return update({ status: s.dataset.s });
+    if (s && s.dataset.s !== o.status) {
+      if (!(await confirmStatus([o], s.dataset.s))) return;
+      return update({ status: s.dataset.s });
+    }
     const m = e.target.closest('[data-m]');
     if (m && m.dataset.m !== o.method) {
+      if (!(await confirmBox(`Đổi phương thức thanh toán của đơn ${o.code} từ “${METHODS[o.method]}” sang “${METHODS[m.dataset.m]}”?`, {
+        title: 'Xác nhận đổi phương thức', okLabel: 'Đổi phương thức', details: [orderLine(o)],
+      }))) return;
       const patch = { method: m.dataset.m };
       if (m.dataset.m === 'transfer' && !o.qr_id) patch.qr_id = (store.qr.find((q) => q.is_default) || store.qr[0])?.id ?? null;
       return update(patch);
