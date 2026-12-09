@@ -170,6 +170,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .table tbody tr:hover { background: var(--hover); }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table td.actions { text-align: right; white-space: nowrap; }
+.table th.num, .table td.num { text-align: right; }
 .table .cell-edit { cursor: text; border-radius: 5px; padding: 2px 4px; margin: -2px -4px; display: inline-block; min-width: 40px; min-height: 20px; }
 .table .cell-edit:hover { outline: 1px dashed var(--border-strong); }
 .table td input.input { height: 30px; min-width: 80px; }
