@@ -22,8 +22,39 @@ function loadDraft() {
   return emptyDraft();
 }
 function saveDraft() {
+  draft.savedAt = hasDraftContent() ? Date.now() : null;
   try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* bỏ qua */ }
+  renderDraftState();
 }
+
+// Trạng thái tự lưu hiển thị dưới tổng tiền: người dùng biết đơn không mất khi tải lại trang.
+function renderDraftState() {
+  const el = root && $('#draft-state', root);
+  if (!el) return;
+  if (!draft.savedAt) { el.textContent = ''; return; }
+  const t = new Date(draft.savedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  el.innerHTML = `<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>Đã tự lưu nháp lúc ${t}`;
+  el.title = 'Đơn đang soạn được lưu trên trình duyệt này: tải lại trang hoặc lỡ đóng tab vẫn còn.';
+}
+
+// Mở màn bán hàng lần đầu sau khi tải trang mà còn đơn dở: báo cho người dùng biết đã khôi phục.
+let restoreNotified = false;
+function notifyRestored() {
+  if (restoreNotified) return;
+  restoreNotified = true;
+  if (!draft.items.length) return;
+  const d = draft.savedAt ? new Date(draft.savedAt) : null;
+  const p2 = (n) => String(n).padStart(2, '0');
+  const when = d ? ` (lưu lúc ${p2(d.getHours())}:${p2(d.getMinutes())} ngày ${p2(d.getDate())}/${p2(d.getMonth() + 1)})` : '';
+  toast(`Đã khôi phục đơn đang soạn: ${draft.items.length} sản phẩm${when}`);
+}
+
+// Mở nhiều tab: đơn nháp sửa ở tab này thì tab kia cập nhật theo, tránh ghi đè lẫn nhau.
+window.addEventListener('storage', (e) => {
+  if (e.key !== DRAFT_KEY || !root?.isConnected) return;
+  draft = loadDraft();
+  render(root);
+});
 
 function defaultQrId() {
   return (store.qr.find((q) => q.is_default) || store.qr[0])?.id ?? null;
@@ -106,6 +137,7 @@ export function render(el) {
             <span class="muted">Tổng cộng</span><span class="spacer"></span>
             <span class="pos-total" id="pos-total"></span>
           </div>
+          <div class="draft-state" id="draft-state" aria-live="polite"></div>
           <div class="row">
             <button class="btn" id="btn-reset" type="button">Làm mới</button>
             <span class="spacer"></span>
@@ -128,6 +160,8 @@ export function render(el) {
     if (hasDraftContent() && !(await confirmReset())) return;
     resetDraft();
   };
+  renderDraftState();
+  notifyRestored();
   $('#btn-save', el).onclick = () => submit(false);
   $('#btn-save-print', el).onclick = () => submit(true);
   setTimeout(() => $('#pos-search', el)?.focus(), 0);
