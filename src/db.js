@@ -82,6 +82,27 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS stock_receipts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  created_at TEXT NOT NULL,
+  supplier TEXT,
+  note TEXT,
+  total REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_receipts_created ON stock_receipts(created_at);
+CREATE TABLE IF NOT EXISTS stock_receipt_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  receipt_id INTEGER NOT NULL REFERENCES stock_receipts(id) ON DELETE CASCADE,
+  product_id INTEGER,
+  name TEXT NOT NULL,
+  unit TEXT,
+  qty REAL NOT NULL,
+  cost REAL,
+  amount REAL NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_receipt_items_receipt ON stock_receipt_items(receipt_id);
 CREATE TABLE IF NOT EXISTS customers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -722,6 +743,105 @@ function deletePayment(orderId, paymentId) {
   return { order: getOrder(o.id), snap };
 }
 
+// ---------- phiếu nhập hàng ----------
+function nextReceiptCode(createdAt) {
+  const prefix = `PN${createdAt.slice(2, 10).replace(/-/g, '')}-`;
+  const last = db.prepare('SELECT code FROM stock_receipts WHERE code LIKE ? ORDER BY code DESC LIMIT 1').get(prefix + '%');
+  return prefix + String(last ? parseInt(last.code.slice(prefix.length), 10) + 1 : 1).padStart(3, '0');
+}
+
+function getReceipt(id) {
+  const r = db.prepare('SELECT * FROM stock_receipts WHERE id = ?').get(Number(id));
+  if (!r) return null;
+  r.items = db.prepare('SELECT * FROM stock_receipt_items WHERE receipt_id = ? ORDER BY position, id').all(r.id);
+  return r;
+}
+
+function listReceipts(q = {}) {
+  const where = [];
+  const args = [];
+  if (q.from) { where.push('created_at >= ?'); args.push(String(q.from) + ' 00:00:00'); }
+  if (q.to) { where.push('created_at <= ?'); args.push(String(q.to) + ' 23:59:59'); }
+  let rows = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM stock_receipt_items i WHERE i.receipt_id = r.id) AS item_count,
+      (SELECT SUM(qty) FROM stock_receipt_items i WHERE i.receipt_id = r.id) AS total_qty,
+      (SELECT group_concat(name, ', ') FROM (SELECT name FROM stock_receipt_items i WHERE i.receipt_id = r.id ORDER BY position LIMIT 4)) AS item_names
+    FROM stock_receipts r ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY r.created_at DESC, r.id DESC LIMIT 1000`).all(...args);
+  if (q.q) {
+    const needle = normLabel(q.q);
+    rows = rows.filter((r) => normLabel(`${r.code} ${r.supplier || ''} ${r.item_names || ''} ${r.note || ''}`).includes(needle));
+  }
+  return rows;
+}
+
+function listSuppliers() {
+  return db.prepare(`SELECT supplier AS name, COUNT(*) AS n, MAX(created_at) AS last FROM stock_receipts
+    WHERE supplier IS NOT NULL AND trim(supplier) <> '' GROUP BY lower(supplier) ORDER BY last DESC`).all();
+}
+
+/** Tạo phiếu nhập: cộng tồn kho từng sản phẩm, ghi lịch sử kho "Nhập hàng PN…". */
+function createReceipt(data = {}) {
+  const stock = roleColumn('stock');
+  if (!stock) throw httpError(400, 'Chưa có cột nào được gán vai trò "Tồn kho". Vào Sản phẩm › Quản lý cột để gán.');
+  const items = (Array.isArray(data.items) ? data.items : []).map((it) => ({
+    product_id: Number(it.product_id),
+    qty: parseNumber(it.qty),
+    cost: it.cost === null || it.cost === undefined || it.cost === '' ? null : parseNumber(it.cost),
+  }));
+  if (!items.length) throw httpError(400, 'Phiếu nhập chưa có sản phẩm');
+  const name = roleColumn('name');
+  const unit = roleColumn('unit');
+  const lines = items.map((it) => {
+    const p = getProduct(it.product_id);
+    if (!p) throw httpError(400, 'Có sản phẩm không còn trong danh sách');
+    const label = (name && p[name.col]) || `Sản phẩm #${p.id}`;
+    if (Number.isNaN(it.qty) || it.qty <= 0) throw httpError(400, `Số lượng nhập của "${label}" không hợp lệ`);
+    if (it.cost !== null && (Number.isNaN(it.cost) || it.cost < 0)) throw httpError(400, `Giá nhập của "${label}" không hợp lệ`);
+    return { ...it, name: String(label), unit: unit ? p[unit.col] || null : null, amount: it.cost === null ? 0 : Math.round(it.qty * it.cost) };
+  });
+  return transaction(() => {
+    const t = now();
+    const code = nextReceiptCode(t);
+    const total = lines.reduce((s, l) => s + l.amount, 0);
+    const id = Number(db.prepare('INSERT INTO stock_receipts (code, created_at, supplier, note, total) VALUES (?,?,?,?,?)').run(
+      code, t, data.supplier ? String(data.supplier).trim() : null, data.note ? String(data.note).trim() : null, total,
+    ).lastInsertRowid);
+    const ins = db.prepare('INSERT INTO stock_receipt_items (receipt_id, product_id, name, unit, qty, cost, amount, position) VALUES (?,?,?,?,?,?,?,?)');
+    lines.forEach((l, i) => {
+      ins.run(id, l.product_id, l.name, l.unit, l.qty, l.cost, l.amount, i);
+      changeStock(l.product_id, l.qty, `Nhập hàng ${code}`, null);
+    });
+    return getReceipt(id);
+  });
+}
+
+/** Hủy phiếu nhập: trừ lại tồn kho đã cộng. Trả về bản chụp để hoàn tác. */
+function deleteReceipt(id) {
+  const r = getReceipt(id);
+  if (!r) throw httpError(404, 'Không tìm thấy phiếu nhập');
+  return transaction(() => {
+    const reverted = [];
+    for (const it of r.items) {
+      if (it.product_id && changeStock(it.product_id, -it.qty, `Hủy phiếu nhập ${r.code}`, null) !== null) reverted.push({ product_id: it.product_id, qty: it.qty });
+    }
+    const row = db.prepare('SELECT * FROM stock_receipts WHERE id = ?').get(r.id);
+    const items = db.prepare('SELECT * FROM stock_receipt_items WHERE receipt_id = ?').all(r.id);
+    db.prepare('DELETE FROM stock_receipts WHERE id = ?').run(r.id);
+    return { row, items, reverted };
+  });
+}
+
+function restoreReceipt({ row, items, reverted }) {
+  if (db.prepare('SELECT 1 FROM stock_receipts WHERE id = ? OR code = ?').get(row.id, row.code)) {
+    throw httpError(409, `Mã phiếu ${row.code} đã được dùng, không hoàn tác được`);
+  }
+  return transaction(() => {
+    insertRow('stock_receipts', row);
+    for (const it of items) insertRow('stock_receipt_items', { ...it, product_id: it.product_id && getProduct(it.product_id) ? it.product_id : null });
+    for (const x of reverted) changeStock(x.product_id, x.qty, `Hoàn tác hủy phiếu nhập ${row.code}`, null);
+    return getReceipt(row.id);
+  });
+}
+
 // ---------- công nợ ----------
 /** Tổng hợp công nợ: từng khách còn nợ + nhóm đơn chưa thanh toán không gắn khách. */
 function debtSummary() {
@@ -1081,6 +1201,7 @@ module.exports = {
   listQr, getQr, saveQr, deleteQr,
   PAY_METHODS, addPayment, deletePayment, restoreOrderPayments, paymentSnapshot,
   debtSummary, debtOrders, collectDebt, restoreDebt,
+  listReceipts, getReceipt, listSuppliers, createReceipt, deleteReceipt, restoreReceipt,
   createOrder, getOrder, updateOrder, bulkStatus, restoreStatus, deleteOrder, restoreOrder, markPrinted, listOrders, orderCounts,
   listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer, restoreCustomer,
   stats, getSettings, saveSettings, backupTo,

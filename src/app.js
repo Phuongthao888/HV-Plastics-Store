@@ -168,6 +168,19 @@ route('DELETE', '/api/customers/:id', ({ params }) => {
   return { ok: true, undo: offerUndo('Xóa khách hàng', () => db.restoreCustomer(snap)) };
 });
 
+route('GET', '/api/receipts', ({ query }) => db.listReceipts(query));
+route('GET', '/api/receipts/suppliers', () => db.listSuppliers());
+route('POST', '/api/receipts', ({ body }) => db.createReceipt(body));
+route('GET', '/api/receipts/:id', ({ params }) => {
+  const r = db.getReceipt(params.id);
+  if (!r) throw db.httpError(404, 'Không tìm thấy phiếu nhập');
+  return r;
+});
+route('DELETE', '/api/receipts/:id', ({ params }) => {
+  const snap = db.deleteReceipt(params.id);
+  return { ok: true, undo: offerUndo('Hủy phiếu nhập', () => db.restoreReceipt(snap)) };
+});
+
 route('GET', '/api/debts', () => db.debtSummary());
 route('GET', '/api/debts/orders', ({ query }) => db.debtOrders(query.customer_id));
 route('POST', '/api/debts/collect', ({ body }) => {
