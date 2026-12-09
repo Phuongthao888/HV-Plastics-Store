@@ -86,14 +86,14 @@ export function render(el) {
           <div class="method-pick" id="method-pick">
             ${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}">${v}</button>`).join('')}
           </div>
+          <div id="qr-section" class="hidden" style="margin-top:12px">
+            <div class="small bold" style="margin-bottom:6px">Chọn mã QR / tài khoản nhận tiền <span class="muted" style="font-weight:400">· in lên hóa đơn</span></div>
+            <div class="qr-pick" id="qr-pick" role="radiogroup" aria-label="Mã QR chuyển khoản"></div>
+          </div>
           <div class="small bold" style="margin:12px 0 6px">Trạng thái thanh toán</div>
           <div class="status-pick" id="status-pick">
             <button type="button" class="paid" data-s="paid">Đã thanh toán</button>
             <button type="button" class="unpaid" data-s="unpaid">Chưa thanh toán</button>
-          </div>
-          <div id="qr-section" class="hidden" style="margin-top:12px">
-            <div class="small bold" style="margin-bottom:6px">Mã QR in trên hóa đơn</div>
-            <div class="qr-pick" id="qr-pick"></div>
           </div>
         </div>
       </div>
@@ -497,8 +497,20 @@ function renderPayment() {
   const qrSec = $('#qr-section', root);
   qrSec.classList.toggle('hidden', draft.method !== 'transfer');
   $('#qr-pick', root).innerHTML = store.qr.length
-    ? store.qr.map((q) => `<button type="button" class="qr-opt${q.id === draft.qr_id ? ' active' : ''}" data-q="${q.id}">
-        <img src="${esc(q.image)}" alt=""><div>${esc(q.label)}</div></button>`).join('')
+    ? store.qr.map((q) => {
+      const on = q.id === draft.qr_id;
+      return `<button type="button" class="qr-opt${on ? ' active' : ''}" data-q="${q.id}" role="radio" aria-checked="${on}"
+          title="${esc([q.label, q.bank, q.account_no, q.account_name].filter(Boolean).join(' · '))}">
+        <span class="qr-thumb">${q.image ? `<img src="${esc(q.image)}" alt="">` : ''}</span>
+        <span class="qr-info">
+          <span class="qr-label">${esc(q.label)}${q.is_default ? ' <span class="badge">Mặc định</span>' : ''}</span>
+          ${q.bank ? `<span>${esc(q.bank)}</span>` : ''}
+          ${q.account_no ? `<span class="mono bold">${esc(q.account_no)}</span>` : ''}
+          ${q.account_name ? `<span class="qr-owner">${esc(q.account_name)}</span>` : ''}
+        </span>
+        <span class="qr-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+      </button>`;
+    }).join('')
     : '<div class="small muted">Chưa có mã QR nào. <a href="#/settings">Thêm mã QR trong Cài đặt</a>.</div>';
   $('#cust-hint', root).textContent = draft.method === 'debt' ? 'Bắt buộc nhập tên khách cho đơn công nợ' : '';
 }
