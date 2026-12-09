@@ -167,11 +167,35 @@ function renderQr() {
       if (e.target.closest('.qr-thumb') && q.image) return zoomQr(q);
       if (e.target.closest('[data-default]')) { await api.put(`/api/qr/${q.id}`, { ...q, image: null, is_default: true }); await store.reloadQr(); renderQr(); }
       if (e.target.closest('[data-del]')) {
-        if (!(await confirmBox(`Xóa mã QR “${q.label}”? Hóa đơn cũ dùng mã này sẽ không còn hiển thị ảnh QR.`, { okLabel: 'Xóa', danger: true }))) return;
+        if (!(await confirmDeleteQr(q))) return;
         await api.del(`/api/qr/${q.id}`); await store.reloadQr(); renderQr(); toast('Đã xóa mã QR');
       }
     } catch (err) { toast(err.message, 'error'); }
   };
+}
+
+/** Hỏi lại trước khi xóa mã QR: hiện thẻ QR, số đơn đang dùng, mã sẽ thành mặc định thay thế. */
+function confirmDeleteQr(q) {
+  const others = store.qr.filter((x) => x.id !== q.id);
+  const next = q.is_default ? others[0] : null;
+  const used = Number(q.order_count) || 0;
+  const unpaid = Number(q.unpaid_count) || 0;
+  const warn = [];
+  if (unpaid) warn.push(`Có <b>${unpaid}</b> đơn chưa thanh toán dùng mã này: in lại các hóa đơn đó sẽ không còn ảnh QR để khách quét.`);
+  if (q.is_default) warn.push(next ? `Đây là mã mặc định. Sau khi xóa, “<b>${esc(next.label)}</b>” sẽ thành mã mặc định.` : 'Đây là mã QR duy nhất: đơn chuyển khoản mới sẽ không có QR để in.');
+  const notes = [
+    used ? `${used} hóa đơn đã lưu dùng mã này sẽ không còn hiển thị ảnh QR khi xem hoặc in lại (số tiền, trạng thái không đổi).` : 'Chưa có hóa đơn nào dùng mã này.',
+    'Thao tác không hoàn tác được: muốn dùng lại phải tải ảnh QR lên lần nữa.',
+  ];
+  return confirmBox(`Xóa mã QR “${q.label}”?`, {
+    title: 'Xác nhận xóa mã QR',
+    okLabel: 'Xóa mã QR',
+    cancelLabel: 'Giữ lại mã',
+    danger: true,
+    html: `<div class="qr-opt qr-static cf-qr">${qrCardBody(q)}</div>
+      ${warn.length ? `<div class="cf-warn">${warn.join('<br>')}</div>` : ''}
+      <ul class="confirm-list">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`,
+  });
 }
 
 function zoomQr(q) {

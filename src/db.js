@@ -481,7 +481,9 @@ function importProducts({ mode, columns, rows }) {
 
 // ---------- mã QR ngân hàng ----------
 function listQr() {
-  return db.prepare('SELECT * FROM bank_qr ORDER BY is_default DESC, id').all();
+  return db.prepare(`SELECT b.*, (SELECT COUNT(*) FROM orders o WHERE o.qr_id = b.id) AS order_count,
+      (SELECT COUNT(*) FROM orders o WHERE o.qr_id = b.id AND o.status = 'unpaid') AS unpaid_count
+    FROM bank_qr b ORDER BY b.is_default DESC, b.id`).all();
 }
 
 function getQr(id) {
