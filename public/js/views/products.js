@@ -151,8 +151,8 @@ function renderTable() {
     if (e.target.closest('[data-stock]')) return openStock(p);
     if (e.target.closest('[data-edit]')) return openForm(p);
     if (e.target.closest('[data-del]')) {
-      if (!(await confirmBox(`Xóa sản phẩm “${store.name(p)}”? Các đơn hàng cũ vẫn giữ nguyên.`, { okLabel: 'Xóa', danger: true }))) return;
-      try { await api.del(`/api/products/${p.id}`); store.removeProducts([p.id]); renderTable(); toast('Đã xóa sản phẩm'); } catch (err) { toast(err.message, 'error'); }
+      if (!(await confirmDeleteProducts([p]))) return;
+      try { await api.del(`/api/products/${p.id}`); store.removeProducts([p.id]); renderTable(); toast(`Đã xóa sản phẩm “${store.name(p)}”`); } catch (err) { toast(err.message, 'error'); }
       return;
     }
     const cell = e.target.closest('.cell-edit');
@@ -176,9 +176,61 @@ function updateBulk() {
   b.textContent = `Xóa ${state.selected.size} sản phẩm đã chọn`;
 }
 
+/** Hỏi lại trước khi xóa sản phẩm, kèm thông tin sản phẩm và lịch sử bán. */
+async function confirmDeleteProducts(list) {
+  let usage, unpaid;
+  try {
+    const r = await api.post('/api/products/usage', { ids: list.map((p) => p.id) });
+    usage = r.products;
+    unpaid = r.unpaid_orders;
+  } catch (e) { toast(e.message, 'error'); return false; }
+  const cols = store.columns.filter((c) => c.visible);
+  const val = (p, c) => {
+    const v = p[c.col];
+    if (v === null || v === undefined || v === '') return '<span class="muted">—</span>';
+    if (c.role === 'price') return esc(fmtMoney(v));
+    return esc(c.type === 'REAL' ? fmtNum(v) : v);
+  };
+  const sold = (u) => (u ? `${u.orders} đơn · SL ${fmtNum(u.qty)} · ${esc(fmtMoney(u.amount))}` : '<span class="muted">Chưa bán</span>');
+  const usedCount = list.filter((p) => usage[p.id]).length;
+  let html;
+  if (list.length === 1) {
+    const p = list[0];
+    const u = usage[p.id];
+    html = `<div class="cf-orders"><div class="cf-order">
+      <div class="cf-head"><b>${esc(store.name(p))}</b>${store.sku(p) ? `<span class="mono small muted">${esc(store.sku(p))}</span>` : ''}</div>
+      <table class="cf-items" style="margin-top:6px"><tbody>
+        ${cols.map((c) => `<tr><td class="muted" style="width:38%">${esc(c.label)}</td><td>${val(p, c)}</td></tr>`).join('')}
+        <tr><td class="muted">Đã bán</td><td>${u ? `<b>${fmtNum(u.qty)}</b> trong <b>${u.orders}</b> đơn · doanh thu <b>${esc(fmtMoney(u.amount))}</b>` : '<span class="muted">Chưa bán lần nào</span>'}</td></tr>
+        ${u ? `<tr><td class="muted">Bán gần nhất</td><td>${esc(fmtDate(u.last_sold))}</td></tr>` : ''}
+        <tr><td class="muted">Thêm lúc</td><td>${esc(fmtDate(p.created_at) || '—')}</td></tr>
+      </tbody></table>
+    </div></div>`;
+  } else {
+    const show = cols.filter((c) => ['sku', 'name', 'unit', 'price', 'stock'].includes(c.role));
+    html = `<div class="cf-orders"><div class="cf-order" style="padding:6px 8px"><table class="cf-items">
+      <thead><tr>${show.map((c) => `<th class="${c.type === 'REAL' ? 'num' : ''}">${esc(c.label)}</th>`).join('')}<th>Đã bán</th></tr></thead>
+      <tbody>${list.map((p) => `<tr>${show.map((c) => `<td class="${c.type === 'REAL' ? 'num' : ''}">${val(p, c)}</td>`).join('')}<td class="nowrap">${sold(usage[p.id])}</td></tr>`).join('')}</tbody>
+    </table></div></div>`;
+  }
+  const notes = ['Xóa vĩnh viễn khỏi danh sách sản phẩm, không khôi phục được (trừ khi nhập lại).'];
+  if (usedCount) notes.push(`${list.length === 1 ? 'Sản phẩm này' : `${usedCount} sản phẩm`} đã có trong đơn hàng: các đơn và hóa đơn cũ vẫn giữ nguyên tên, giá; nhưng nếu hủy những đơn đó sau này thì tồn kho sẽ không được cộng lại.`);
+  if (unpaid) notes.push(`Có ${unpaid} đơn chưa thanh toán chứa ${list.length === 1 ? 'sản phẩm này' : 'các sản phẩm này'}.`);
+  return confirmBox(list.length === 1 ? `Xóa sản phẩm “${store.name(list[0])}”?` : `Xóa ${list.length} sản phẩm đã chọn?`, {
+    title: 'Xác nhận xóa sản phẩm',
+    okLabel: list.length === 1 ? 'Xóa sản phẩm' : `Xóa ${list.length} sản phẩm`,
+    cancelLabel: 'Giữ lại',
+    danger: true,
+    html,
+    note: notes.join(' '),
+    wide: list.length > 1,
+  });
+}
+
 async function bulkDelete() {
   const ids = [...state.selected];
-  if (!ids.length || !(await confirmBox(`Xóa ${ids.length} sản phẩm đã chọn?`, { okLabel: 'Xóa', danger: true }))) return;
+  const list = store.products.filter((p) => state.selected.has(p.id));
+  if (!ids.length || !(await confirmDeleteProducts(list))) return;
   try {
     await api.post('/api/products/delete', { ids });
     store.removeProducts(ids);

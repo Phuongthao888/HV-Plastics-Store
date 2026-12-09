@@ -274,7 +274,8 @@ export async function openOrder(id, onChange) {
       if (updated) { o = updated; draw(); onChange?.(); }
     }
     if (e.target.closest('[data-delete]')) {
-      const restock = (o.items || []).filter((it) => it.product_id);
+      // Chỉ sản phẩm còn trong danh sách mới được cộng lại tồn kho.
+      const restock = (o.items || []).filter((it) => it.product_id && store.products.some((p) => p.id === it.product_id));
       if (!(await confirmBox(`Hủy đơn ${o.code}? Đơn sẽ bị xóa vĩnh viễn, không khôi phục được.`, {
         title: 'Xác nhận hủy đơn',
         okLabel: 'Hủy đơn',

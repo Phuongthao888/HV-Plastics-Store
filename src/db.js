@@ -326,6 +326,21 @@ function deleteProducts(ids) {
   });
 }
 
+/** Thống kê bán của các sản phẩm (dùng khi xác nhận xóa): số đơn, số lượng, doanh thu, lần bán gần nhất. */
+function productUsage(ids) {
+  const list = (Array.isArray(ids) ? ids : []).map(Number).filter(Number.isFinite).slice(0, 5000);
+  if (!list.length) return { products: {}, unpaid_orders: 0 };
+  const json = JSON.stringify(list);
+  const rows = db.prepare(`SELECT i.product_id AS id, COUNT(DISTINCT i.order_id) AS orders, SUM(i.qty) AS qty,
+      SUM(i.amount) AS amount, MAX(o.created_at) AS last_sold
+    FROM order_items i JOIN orders o ON o.id = i.order_id
+    WHERE i.product_id IN (SELECT value FROM json_each(?)) GROUP BY i.product_id`).all(json);
+  // Đếm đơn chưa thanh toán không trùng (một đơn có thể chứa nhiều sản phẩm đang xét).
+  const unpaid = db.prepare(`SELECT COUNT(DISTINCT o.id) AS n FROM order_items i JOIN orders o ON o.id = i.order_id
+    WHERE o.status = 'unpaid' AND i.product_id IN (SELECT value FROM json_each(?))`).get(json).n;
+  return { products: Object.fromEntries(rows.map((r) => [r.id, r])), unpaid_orders: unpaid };
+}
+
 function logMove(productId, delta, balance, reason, orderId) {
   db.prepare('INSERT INTO stock_moves (product_id, delta, balance, reason, order_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(productId, delta, balance, reason || null, orderId || null, now());
@@ -819,7 +834,7 @@ migrateCustomers();
 module.exports = {
   conn: db, DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
   getColumns, roleColumn, addColumn, updateColumn, reorderColumns, dropColumn,
-  listProducts, getProduct, createProduct, updateProduct, deleteProducts, adjustStock, stockMoves, importProducts,
+  listProducts, getProduct, createProduct, updateProduct, deleteProducts, productUsage, adjustStock, stockMoves, importProducts,
   listQr, getQr, saveQr, deleteQr,
   createOrder, getOrder, updateOrder, bulkStatus, deleteOrder, markPrinted, listOrders, orderCounts,
   listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer,

@@ -84,6 +84,7 @@ route('GET', '/api/products', () => ({ columns: db.getColumns(), products: db.li
 route('POST', '/api/products', ({ body }) => db.createProduct(body));
 route('PUT', '/api/products/:id', ({ params, body }) => db.updateProduct(params.id, body));
 route('DELETE', '/api/products/:id', ({ params }) => { db.deleteProducts([params.id]); return { ok: true }; });
+route('POST', '/api/products/usage', ({ body }) => db.productUsage(body.ids));
 route('POST', '/api/products/delete', ({ body }) => { db.deleteProducts(Array.isArray(body.ids) ? body.ids : []); return { ok: true }; });
 route('POST', '/api/products/:id/stock', ({ params, body }) => db.adjustStock(params.id, body));
 route('GET', '/api/products/:id/moves', ({ params }) => db.stockMoves(params.id));
@@ -144,7 +145,7 @@ route('GET', '/api/backup', ({ res }) => {
 });
 
 // Các API ghi nhưng không đổi dữ liệu, không cần đồng bộ lên Google Sheet.
-const NO_SYNC = new Set(['/api/login', '/api/logout', '/api/sync']);
+const NO_SYNC = new Set(['/api/login', '/api/logout', '/api/sync', '/api/products/usage']);
 
 // ---------- máy chủ ----------
 const server = http.createServer(async (req, res) => {
