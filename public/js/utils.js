@@ -159,7 +159,7 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
  * Hộp xác nhận. details: các dòng thông tin phụ (vd: danh sách đơn bị ảnh hưởng), note: ghi chú nhỏ bên dưới.
  * Trả về true khi người dùng bấm nút đồng ý.
  */
-export function confirmBox(message, { okLabel = 'Đồng ý', danger = false, title = 'Xác nhận', details = [], note = '', html = '', wide = false } = {}) {
+export function confirmBox(message, { okLabel = 'Đồng ý', cancelLabel = 'Hủy', danger = false, title = 'Xác nhận', details = [], note = '', html = '', wide = false } = {}) {
   return new Promise((resolve) => {
     let ok = false;
     modal({
@@ -169,7 +169,7 @@ export function confirmBox(message, { okLabel = 'Đồng ý', danger = false, ti
         ${html /* HTML đã được escape sẵn bởi nơi gọi */}
         ${note ? `<p class="small muted" style="margin:10px 0 0">${esc(note)}</p>` : ''}`,
       actions: [
-        { label: 'Hủy' },
+        { label: cancelLabel },
         { label: okLabel, cls: danger ? 'btn-primary btn-danger' : 'btn-primary', onClick: () => { ok = true; } },
       ],
       wide,

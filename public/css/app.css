@@ -127,6 +127,7 @@ h1, h2, h3 { margin: 0; line-height: 1.25; }
 .btn-primary:hover { background: var(--primary); opacity: .88; }
 .btn-danger { color: var(--bad); }
 .btn-danger:hover { background: var(--bad-bg); }
+.btn-primary.btn-danger, .btn-primary.btn-danger:hover { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn-ghost { border-color: transparent; background: transparent; }
 .btn-sm { height: 30px; padding: 0 10px; font-size: 13px; }
 .btn-lg { height: 44px; padding: 0 18px; font-size: 15px; }

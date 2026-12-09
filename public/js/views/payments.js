@@ -8,6 +8,7 @@ const PAID_NOTE = {
   unpaid: 'Ngày thanh toán đã ghi trước đó sẽ bị xóa.',
 };
 
+/** Chi tiết một đơn trong hộp xác nhận. status: trạng thái mới (bỏ trống nếu không đổi trạng thái). */
 function orderDetailHtml(o, status) {
   const qty = (n) => new Intl.NumberFormat('vi-VN').format(Number(n) || 0);
   const cust = [o.customer_name || 'Khách lẻ', o.customer_phone, o.customer_address].filter(Boolean).map(esc).join(' · ');
@@ -16,7 +17,7 @@ function orderDetailHtml(o, status) {
       <span class="mono bold">${esc(o.code)}</span>
       <span class="small muted">${esc(fmtDate(o.created_at))}</span>
       ${methodBadge(o.method)}
-      <span class="cf-change">${statusBadge(o.status)}<span class="muted">→</span>${statusBadge(status)}</span>
+      <span class="cf-change">${statusBadge(o.status)}${status ? `<span class="muted">→</span>${statusBadge(status)}` : ''}</span>
     </div>
     <div class="small" style="margin:4px 0 6px"><span class="muted">Khách:</span> ${cust}</div>
     <table class="cf-items">
@@ -273,7 +274,17 @@ export async function openOrder(id, onChange) {
       if (updated) { o = updated; draw(); onChange?.(); }
     }
     if (e.target.closest('[data-delete]')) {
-      if (!(await confirmBox(`Hủy đơn ${o.code}? Đơn sẽ bị xóa và số lượng sản phẩm được cộng lại vào tồn kho.`, { okLabel: 'Hủy đơn', danger: true }))) return;
+      const restock = (o.items || []).filter((it) => it.product_id);
+      if (!(await confirmBox(`Hủy đơn ${o.code}? Đơn sẽ bị xóa vĩnh viễn, không khôi phục được.`, {
+        title: 'Xác nhận hủy đơn',
+        okLabel: 'Hủy đơn',
+        cancelLabel: 'Giữ lại đơn',
+        danger: true,
+        html: `<div class="cf-orders">${orderDetailHtml(o)}</div>`,
+        note: restock.length
+          ? `Tồn kho được cộng lại: ${restock.map((it) => `${it.name} +${new Intl.NumberFormat('vi-VN').format(it.qty)}`).join(', ')}.`
+          : 'Đơn không có sản phẩm nào trong danh sách nên tồn kho không đổi.',
+      }))) return;
       try {
         await api.del(`/api/orders/${o.id}`);
         await store.reloadProducts();
