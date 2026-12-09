@@ -1,5 +1,6 @@
 import { $, $$, esc, toast } from './utils.js';
 import { store } from './store.js';
+import { api } from './api.js';
 import * as dashboard from './views/dashboard.js';
 import * as order from './views/order.js';
 import * as payments from './views/payments.js';
@@ -35,6 +36,16 @@ function initTheme() {
   };
 }
 
+function initLogout() {
+  if (!store.authEnabled) return;
+  const btn = $('#logout-btn');
+  btn.classList.remove('hidden');
+  btn.title = `Đăng xuất (${store.user})`;
+  btn.onclick = async () => {
+    try { await api.post('/api/logout'); } finally { location.href = '/login'; }
+  };
+}
+
 document.addEventListener('keydown', (e) => current?.onKey?.(e));
 window.addEventListener('unhandledrejection', (e) => { toast(e.reason?.message || 'Có lỗi xảy ra', 'error'); });
 
@@ -48,6 +59,7 @@ window.addEventListener('unhandledrejection', (e) => { toast(e.reason?.message |
     return;
   }
   $('#brand-name').textContent = store.settings.store_name || 'HV PLASTICS';
+  initLogout();
   window.addEventListener('hashchange', route);
   route();
 })();

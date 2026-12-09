@@ -11,6 +11,9 @@ export const store = {
   products: [],
   qr: [],
   settings: {},
+  user: null,
+  authEnabled: false,
+  sync: null,
   searchIndex: new Map(),
 
   async load() {
@@ -18,6 +21,9 @@ export const store = {
     this.columns = d.columns;
     this.qr = d.qr;
     this.settings = d.settings;
+    this.user = d.user;
+    this.authEnabled = d.authEnabled;
+    this.sync = d.sync;
     this.setProducts(d.products);
   },
   async reloadProducts() {

@@ -21,9 +21,47 @@ npm start
 
 Mở http://localhost:3000. Điện thoại/máy tính khác cùng mạng Wi-Fi mở địa chỉ "Mạng LAN" in ra khi khởi động.
 
-Biến môi trường: `PORT` (mặc định 3000), `HOST` (mặc định `0.0.0.0`; đặt `127.0.0.1` để chỉ dùng trên máy này), `DATA_DIR` (thư mục chứa `store.db`).
+Biến môi trường (đặt trong file `.env` cạnh `server.js`, mẫu ở [.env.example](.env.example)):
 
-> Ứng dụng chưa có đăng nhập. Chỉ chạy trong mạng nội bộ tin cậy của cửa hàng.
+| Biến | Ý nghĩa |
+|---|---|
+| `APP_USER`, `APP_PASSWORD` | Tài khoản đăng nhập. `APP_PASSWORD` trống = tắt đăng nhập (chỉ nên dùng trong mạng nội bộ). |
+| `SESSION_SECRET` | Chuỗi ngẫu nhiên để ký phiên đăng nhập. |
+| `GOOGLE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_FILE` hoặc `GOOGLE_SERVICE_ACCOUNT_JSON` | Lưu dữ liệu vào Google Sheet (xem bên dưới). |
+| `PORT`, `HOST` | Mặc định `3000`, `0.0.0.0` (đặt `127.0.0.1` để chỉ dùng trên máy này). |
+| `DATA_DIR` | Thư mục chứa `store.db`. |
+| `TZ` | Múi giờ, mặc định `Asia/Ho_Chi_Minh`. |
+
+## Đăng nhập
+
+Đặt `APP_PASSWORD` (và `APP_USER`, mặc định `admin`) là bật đăng nhập. Phiên đăng nhập lưu bằng cookie 30 ngày, vẫn còn sau khi máy chủ khởi động lại. Nhập sai 10 lần trong 15 phút thì IP đó bị khóa tạm. Nút **Đăng xuất** ở cuối thanh bên trái.
+
+## Lưu dữ liệu vào Google Sheet
+
+SQLite vẫn là nơi xử lý; Google Sheet là bản lưu bền vững. Khi khởi động, ứng dụng tải dữ liệu từ Sheet dựng lại `store.db`; sau mỗi thay đổi, khoảng 3–5 giây sau sẽ ghi lên Sheet (mỗi bảng một tab, chỉ ghi tab có thay đổi). Lần đầu Sheet trống thì dữ liệu đang có được đẩy lên. Trạng thái và nút **Lưu ngay** ở Cài đặt → Dữ liệu.
+
+Cài đặt một lần:
+
+1. Vào [Google Cloud Console](https://console.cloud.google.com/), tạo project, bật **Google Sheets API**.
+2. *IAM & Admin → Service Accounts* → tạo service account → tab *Keys* → *Add key → JSON*, tải file khóa về.
+3. Tạo một Google Sheet trống, bấm **Chia sẻ** cho email của service account (dạng `...@...iam.gserviceaccount.com`) với quyền **Người chỉnh sửa**.
+4. Lấy ID trong link Sheet: `https://docs.google.com/spreadsheets/d/<ID>/edit`.
+5. Trên máy: đặt `GOOGLE_SHEET_ID` và `GOOGLE_SERVICE_ACCOUNT_FILE=đường/dẫn/file.json` trong `.env`. Trên Render: dán nguyên nội dung file JSON vào `GOOGLE_SERVICE_ACCOUNT_JSON`.
+
+Lưu ý:
+
+- **Chỉ xem trên Sheet, không sửa trực tiếp**: ứng dụng ghi đè các tab mỗi lần đồng bộ. Không đổi tên/xóa các tab `_schema`, `_blobs`.
+- **Chỉ chạy một máy chủ cho một Sheet** tại một thời điểm (ví dụ không chạy cùng lúc trên máy và trên Render), nếu không hai bên sẽ ghi đè lẫn nhau.
+- Khi khởi động mà không đọc được Sheet (sai quyền, mất mạng) máy chủ sẽ dừng thay vì chạy với dữ liệu rỗng. Bản `store.db` cũ trước lần tải được giữ ở `store.before-restore.db`.
+- Phù hợp với cửa hàng nhỏ (vài nghìn sản phẩm/đơn). Dữ liệu lớn hơn nên chuyển sang Persistent Disk hoặc cơ sở dữ liệu thật.
+
+## Deploy lên Render (gói Free)
+
+1. Đẩy mã nguồn lên GitHub.
+2. Trên Render: *New → Blueprint*, chọn repo (dùng [render.yaml](render.yaml)).
+3. Điền `APP_PASSWORD`, `GOOGLE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON` khi được hỏi.
+
+Máy chủ từ chối khởi động trên Render nếu thiếu `APP_PASSWORD` hoặc thiếu nơi lưu dữ liệu bền vững. Gói Free tự ngủ sau 15 phút không dùng, lần mở sau chờ khoảng 1 phút; trước khi ngủ ứng dụng ghi nốt dữ liệu lên Sheet. In hóa đơn trên Render dùng cách *Qua trình duyệt*.
 
 ## Nhập Excel không cố định cột
 
@@ -44,10 +82,13 @@ Mọi thao tác in đều đi qua `printOrder()` trong [public/js/printer.js](pu
 ## Cấu trúc
 
 ```
-server.js            HTTP server + REST API (không dùng framework)
+server.js            Khởi động: đọc .env, tải dữ liệu từ Google Sheet, chạy máy chủ
+src/app.js           HTTP server + REST API (không dùng framework)
+src/auth.js          Đăng nhập (cookie ký HMAC, giới hạn số lần sai)
+src/sheets.js        Đồng bộ SQLite ⇄ Google Sheet
 src/db.js            Lược đồ SQLite, cột động, đơn hàng, tồn kho, thống kê
 src/printer.js       Điểm nối máy in (văn bản hóa đơn + hàm send chờ hiện thực)
-public/              Giao diện (HTML/CSS/JS module, không cần build)
+public/              Giao diện (HTML/CSS/JS module, không cần build), login.html
   js/views/          Tổng quan, Bán hàng, Thanh toán, Sản phẩm, Import Excel, Cài đặt
 data/store.db        Dữ liệu (tự tạo, không đưa lên git)
 ```

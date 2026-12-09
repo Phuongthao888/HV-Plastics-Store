@@ -3,11 +3,9 @@
 // được tạo thành một cột thật trong SQLite, metadata (nhãn, kiểu, vai trò) lưu ở `product_columns`.
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
-const path = require('node:path');
 
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const { DATA_DIR, DB_PATH } = require('./paths');
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const DB_PATH = path.join(DATA_DIR, 'store.db');
 
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
@@ -691,7 +689,7 @@ function stats({ period = 'day', date }) {
 // ---------- cài đặt ----------
 function getSettings() {
   const out = { ...DEFAULT_SETTINGS };
-  for (const r of db.prepare('SELECT key, value FROM settings').all()) if (r.key in DEFAULT_SETTINGS) out[r.key] = r.value;
+  for (const r of db.prepare('SELECT key, value FROM settings').all()) if (r.key in DEFAULT_SETTINGS) out[r.key] = r.value ?? '';
   return out;
 }
 
@@ -711,7 +709,7 @@ function backupTo(file) {
 seedDefaultColumns();
 
 module.exports = {
-  DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
+  conn: db, DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
   getColumns, roleColumn, addColumn, updateColumn, reorderColumns, dropColumn,
   listProducts, getProduct, createProduct, updateProduct, deleteProducts, adjustStock, stockMoves, importProducts,
   listQr, getQr, saveQr, deleteQr,

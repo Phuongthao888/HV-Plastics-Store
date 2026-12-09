@@ -6,6 +6,11 @@ async function request(method, url, body) {
   });
   let data = null;
   try { data = await res.json(); } catch { /* không phải JSON */ }
+  // Phiên đăng nhập hết hạn hoặc chưa đăng nhập: về trang đăng nhập.
+  if (res.status === 401 && data?.login) {
+    location.href = '/login';
+    throw new Error('Vui lòng đăng nhập lại');
+  }
   if (!res.ok) throw new Error(data?.error || `Lỗi máy chủ (${res.status})`);
   return data;
 }

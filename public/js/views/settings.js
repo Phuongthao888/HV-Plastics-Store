@@ -51,7 +51,7 @@ export function render(el) {
 
         <div class="card">
           <div class="card-title">Dữ liệu</div>
-          <div class="small muted" style="margin-bottom:10px">Toàn bộ dữ liệu lưu trong file SQLite trên máy chủ (thư mục <span class="mono">data/store.db</span>). Nên tải bản sao lưu định kỳ.</div>
+          <div id="sync-box"></div>
           <div class="row"><a class="btn" href="/api/backup" download>Tải bản sao lưu (.db)</a></div>
         </div>
       </div>
@@ -78,6 +78,38 @@ export function render(el) {
   preview();
   $('#qr-add', el).onclick = () => openQr(null);
   renderQr();
+  renderSync(store.sync);
+  if (store.sync?.enabled) api.get('/api/sync').then(renderSync).catch(() => {});
+}
+
+function renderSync(sync) {
+  const box = root && $('#sync-box', root);
+  if (!box) return;
+  store.sync = sync;
+  if (!sync?.enabled) {
+    box.innerHTML = `<div class="small muted" style="margin-bottom:10px">Toàn bộ dữ liệu lưu trong file SQLite trên máy chủ (thư mục <span class="mono">data/store.db</span>). Nên tải bản sao lưu định kỳ.</div>`;
+    return;
+  }
+  const when = sync.lastSyncAt ? new Date(sync.lastSyncAt).toLocaleString('vi-VN') : 'chưa có';
+  const state = sync.error
+    ? `<span class="badge badge-bad">Lỗi đồng bộ</span> <span class="small">${esc(sync.error)}</span>`
+    : sync.pending ? '<span class="badge badge-warn">Đang chờ lưu…</span>' : '<span class="badge badge-ok">Đã lưu</span>';
+  box.innerHTML = `
+    <div class="small muted" style="margin-bottom:8px">Dữ liệu được lưu bền vững vào Google Sheet, tự đồng bộ vài giây sau mỗi thay đổi.
+      Chỉ xem trên Sheet, không sửa trực tiếp: thay đổi trên Sheet sẽ bị ứng dụng ghi đè.</div>
+    <div class="row" style="margin-bottom:10px">${state}<span class="small muted">Lần lưu gần nhất: ${esc(when)}</span></div>
+    <div class="row" style="margin-bottom:10px">
+      <a class="btn" href="${esc(sync.sheetUrl)}" target="_blank" rel="noopener">Mở Google Sheet</a>
+      <button class="btn" type="button" id="sync-now">Lưu ngay</button>
+    </div>`;
+  $('#sync-now', box).onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const s = await api.post('/api/sync');
+      renderSync(s);
+      toast(s.error ? 'Đồng bộ lỗi: ' + s.error : 'Đã lưu lên Google Sheet', s.error ? 'error' : undefined);
+    } catch (err) { toast(err.message, 'error'); e.target.disabled = false; }
+  };
 }
 
 function renderQr() {
