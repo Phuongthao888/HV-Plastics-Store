@@ -125,7 +125,7 @@ export function render(el) {
   renderInvoiceBox();
   renderPayment();
   $('#btn-reset', el).onclick = async () => {
-    if (draft.items.length && !(await confirmBox('Xóa toàn bộ đơn đang soạn?', { okLabel: 'Làm mới', danger: true }))) return;
+    if (hasDraftContent() && !(await confirmReset())) return;
     resetDraft();
   };
   $('#btn-save', el).onclick = () => submit(false);
@@ -137,6 +137,37 @@ export function onKey(e) {
   if (!root?.isConnected) return;
   if (e.key === 'F2') { e.preventDefault(); $('#pos-search', root).focus(); }
   if (e.key === 'F9') { e.preventDefault(); submit(true); }
+}
+
+function hasDraftContent() {
+  return draft.items.length > 0 || ['customer_name', 'customer_phone', 'customer_address', 'note'].some((f) => String(draft[f] || '').trim());
+}
+
+/** Hỏi lại trước khi bỏ đơn đang soạn: liệt kê sản phẩm, khách hàng, thanh toán sẽ bị xóa. */
+function confirmReset() {
+  const o = draftOrder();
+  const qty = (n) => fmtNum(Number(n) || 0);
+  const cust = [draft.customer_name, draft.customer_phone, draft.customer_address].map((v) => String(v || '').trim()).filter(Boolean);
+  const pay = METHODS[draft.method] + (draft.method === 'transfer' && o.qr ? ` (${o.qr.label})` : '') + ' · ' + (draft.status === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán');
+  const items = o.items.length ? `<table class="cf-items">
+      <thead><tr><th>Sản phẩm</th><th class="num">SL</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th></tr></thead>
+      <tbody>${o.items.map((it) => `<tr><td>${esc(it.name || '(chưa có tên)')}${it.unit ? ` <span class="muted">(${esc(it.unit)})</span>` : ''}</td>
+        <td class="num">${qty(it.qty)}</td><td class="num">${fmtMoney(it.price)}</td><td class="num">${fmtMoney(Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)))}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="3">Tổng cộng</td><td class="num">${fmtMoney(o.total)}</td></tr></tfoot>
+    </table>` : '<div class="small muted">Chưa có sản phẩm nào.</div>';
+  return confirmBox(o.items.length ? `Bỏ đơn đang soạn gồm ${o.items.length} sản phẩm, tổng ${fmtMoney(o.total)}?` : 'Xóa thông tin khách hàng đang nhập?', {
+    title: 'Xác nhận làm mới đơn',
+    okLabel: 'Bỏ đơn này',
+    cancelLabel: 'Tiếp tục soạn',
+    danger: true,
+    html: `<div class="cf-orders"><div class="cf-order">
+      <div class="small" style="margin-bottom:6px"><span class="muted">Khách:</span> ${cust.length ? cust.map(esc).join(' · ') : 'Khách lẻ'}</div>
+      ${items}
+      <div class="small" style="margin-top:6px"><span class="muted">Thanh toán:</span> ${esc(pay)}</div>
+      ${String(draft.note || '').trim() ? `<div class="small"><span class="muted">Ghi chú:</span> ${esc(draft.note)}</div>` : ''}
+    </div></div>`,
+    note: 'Đơn chưa được lưu nên sẽ mất hẳn, không ảnh hưởng tồn kho. Sản phẩm/khách mới đã thêm vào danh sách vẫn được giữ.',
+  });
 }
 
 function resetDraft() {
