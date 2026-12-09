@@ -33,6 +33,9 @@
 .invoice input.inv-input:hover { border-color: #bbb; }
 .invoice input.inv-input:focus { outline: none; border-color: #000; background: #fff; }
 .invoice .inv-name-row td { border-bottom: 0; padding-bottom: 0; }
+.invoice tr.is-current td { background: #fff4c2; }
+.invoice tr.is-current.inv-name-row td:first-child { box-shadow: inset 3px 0 0 #e0a800; }
+.invoice tr.is-current:not(.inv-name-row) td:first-child { box-shadow: inset 3px 0 0 #e0a800; }
 .invoice .row { display: flex; align-items: center; }
 .invoice .nowrap { white-space: nowrap; }
 .invoice .inv-del { border: 0; background: none; cursor: pointer; color: #999; padding: 0 2px; font-size: 15px; line-height: 1; }

@@ -13,6 +13,7 @@ let draft = loadDraft();
 let root = null;
 let activeIndex = 0;
 let results = [];
+let currentIdx = -1; // món đang chọn trong hóa đơn (vừa thêm / đang sửa): phím + / − đổi số lượng món này
 
 function emptyDraft() {
   return { items: [], method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
@@ -86,7 +87,7 @@ export function render(el) {
             <div class="results hidden" id="pos-results"></div>
           </div>
           <div class="small muted pos-hint">Bấm vào ô (hoặc ↓) để xem sản phẩm gần đây · ↑ ↓ chọn · Enter thêm vào hóa đơn
-            <span class="kbd-hint"> · <span class="kbd">F2</span> tìm · <span class="kbd">F9</span> lưu &amp; in</span></div>
+            <span class="kbd-hint" title="Phím tắt: F2 tìm sản phẩm · F4 nhập khách hàng · + / − tăng giảm số lượng món đang chọn (khi ô tìm kiếm trống) · F8 lưu đơn · F9 lưu và in"> · <span class="kbd">F2</span> tìm · <span class="kbd">F4</span> khách · <span class="kbd">+</span><span class="kbd">−</span> số lượng · <span class="kbd">F8</span> lưu · <span class="kbd">F9</span> lưu &amp; in</span></div>
           <form class="manual-form" id="manual-form" autocomplete="off">
             <span class="small bold nowrap">Sản phẩm mới</span>
             <input class="input input-sm grow" name="name" placeholder="Tên sản phẩm chưa có trong danh sách">
@@ -169,8 +170,32 @@ export function render(el) {
 
 export function onKey(e) {
   if (!root?.isConnected) return;
-  if (e.key === 'F2') { e.preventDefault(); $('#pos-search', root).focus(); }
-  if (e.key === 'F9') { e.preventDefault(); submit(true); }
+  // Đang có hộp thoại thì để hộp thoại xử lý phím.
+  if (document.querySelector('.modal-backdrop')) return;
+  if (e.key === 'F2') { e.preventDefault(); $('#pos-search', root).focus(); return; }
+  if (e.key === 'F4') { e.preventDefault(); const f = $('#cust-form [name=customer_name]', root); f.focus(); f.select(); return; }
+  if (e.key === 'F8') { e.preventDefault(); submit(false); return; }
+  if (e.key === 'F9') { e.preventDefault(); submit(true); return; }
+  const step = { '+': 1, '=': 1, '-': -1, '_': -1 }[e.key];
+  if (step && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    // Chỉ đổi số lượng khi không gõ chữ: ô tìm kiếm đang trống, hoặc không ở trong ô nhập nào.
+    const t = e.target;
+    const typing = t.matches?.('input, textarea, select, [contenteditable]') && !(t.id === 'pos-search' && !t.value);
+    if (typing) return;
+    e.preventDefault();
+    bumpQty(step);
+  }
+}
+
+function bumpQty(step) {
+  const it = draft.items[currentIdx] || draft.items[draft.items.length - 1];
+  if (!it) { toast('Hóa đơn chưa có sản phẩm'); return; }
+  currentIdx = draft.items.indexOf(it);
+  const next = Math.max(1, (Number(it.qty) || 0) + step);
+  if (next === it.qty) return;
+  it.qty = next;
+  saveDraft();
+  renderInvoiceBox();
 }
 
 function hasDraftContent() {
@@ -205,6 +230,7 @@ function confirmReset() {
 }
 
 function resetDraft() {
+  currentIdx = -1;
   draft = emptyDraft();
   saveDraft();
   render(root);
@@ -297,7 +323,9 @@ function addProduct(p, { qty = 1, price } = {}) {
   if (existing) {
     existing.qty = (Number(existing.qty) || 0) + qty;
     if (price !== undefined) existing.price = price;
+    currentIdx = draft.items.indexOf(existing);
   } else {
+    currentIdx = draft.items.length;
     draft.items.push({
       key: crypto.randomUUID?.() || String(Date.now() + Math.random()),
       product_id: p.id, name: store.name(p), unit: store.unit(p), qty, price: price ?? store.price(p) ?? 0, stock: store.stock(p),
@@ -309,6 +337,7 @@ function addProduct(p, { qty = 1, price } = {}) {
 }
 
 function addManual({ name, unit = '', qty = 1, price = 0 }) {
+  currentIdx = draft.items.length;
   draft.items.push({ key: crypto.randomUUID?.() || String(Date.now() + Math.random()), product_id: null, name, unit, qty, price, stock: null });
   saveDraft();
   renderInvoiceBox();
@@ -484,6 +513,8 @@ function renderInvoiceBox() {
   box.innerHTML = renderInvoice(order, { editable: true });
   $('#pos-total', root).textContent = fmtMoney(order.total);
   $$('input[data-f="price"]', box).forEach(moneyInput);
+  $$(`tr[data-i="${currentIdx}"]`, box).forEach((tr) => tr.classList.add('is-current'));
+
   box.oninput = (e) => {
     const inp = e.target.closest('input[data-f]');
     if (!inp) return;
@@ -502,14 +533,26 @@ function renderInvoiceBox() {
   box.onclick = (e) => {
     const del = e.target.closest('[data-del]');
     if (!del) return;
-    draft.items.splice(Number(del.closest('tr').dataset.i), 1);
+    const i = Number(del.closest('tr').dataset.i);
+    draft.items.splice(i, 1);
+    if (currentIdx >= i) currentIdx--;
     saveDraft();
     renderInvoiceBox();
   };
-  box.onfocusout = (e) => {
+  // focusin/focusout không có thuộc tính on…: gắn bằng addEventListener, mỗi khung hóa đơn một lần.
+  if (box.dataset.bound) return;
+  box.dataset.bound = '1';
+  box.addEventListener('focusin', (e) => {
+    const tr = e.target.closest('tr[data-i]');
+    if (!tr || Number(tr.dataset.i) === currentIdx) return;
+    currentIdx = Number(tr.dataset.i);
+    $$('tr.is-current', box).forEach((x) => x.classList.remove('is-current'));
+    $$(`tr[data-i="${currentIdx}"]`, box).forEach((x) => x.classList.add('is-current'));
+  });
+  box.addEventListener('focusout', (e) => {
     // Rời khỏi hóa đơn thì dựng lại để cập nhật định dạng số và cảnh báo tồn kho.
     if (e.target.dataset?.f && !box.contains(e.relatedTarget)) renderInvoiceBox();
-  };
+  });
 }
 
 function refreshTotals() {
@@ -599,6 +642,7 @@ async function submit(print) {
       customer_id: draft.customer_id, customer_name: draft.customer_name, customer_phone: draft.customer_phone, customer_address: draft.customer_address, note: draft.note,
     });
     draft = emptyDraft();
+    currentIdx = -1;
     saveDraft();
     await Promise.all([store.reloadProducts(), store.reloadCustomers()]).catch(() => {});
     render(root);
