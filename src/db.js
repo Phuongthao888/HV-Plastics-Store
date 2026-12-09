@@ -537,6 +537,7 @@ function getOrder(id) {
   if (!o) return null;
   o.items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY position, id').all(o.id);
   o.qr = o.qr_id ? getQr(o.qr_id) : null;
+  o.payments = orderPayments(o.id);
   return o;
 }
 
@@ -557,7 +558,7 @@ function createOrder(data) {
     if (Number.isNaN(it.price) || it.price < 0) throw httpError(400, `Giá của "${it.name}" không hợp lệ`);
   }
   const method = METHODS.includes(data.method) ? data.method : 'cash';
-  const status = STATUSES.includes(data.status) ? data.status : method === 'debt' ? 'unpaid' : 'paid';
+  let status = STATUSES.includes(data.status) ? data.status : method === 'debt' ? 'unpaid' : 'paid';
   let qrId = null;
   if (method === 'transfer') {
     qrId = data.qr_id ? Number(data.qr_id) : null;
@@ -569,15 +570,25 @@ function createOrder(data) {
     const code = nextOrderCode(t);
     const customerId = resolveCustomer(data);
     const total = clean.reduce((s, it) => s + Math.round(it.qty * it.price), 0);
-    const id = Number(db.prepare(`INSERT INTO orders (code, created_at, customer_name, customer_phone, customer_address, note, method, status, qr_id, total, paid_at, updated_at, customer_id)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    // Khách trả trước một phần (đơn chưa thanh toán). Trả đủ thì coi như đã thanh toán.
+    let prepaid = 0;
+    if (status === 'unpaid') {
+      const n = parseNumber(data.paid_amount);
+      prepaid = Number.isNaN(n) || n <= 0 ? 0 : Math.round(n);
+      if (prepaid > total) throw httpError(400, 'Số tiền khách trả trước lớn hơn tổng đơn');
+      if (total > 0 && prepaid === total) status = 'paid';
+    }
+    if (status === 'paid') prepaid = total;
+    const id = Number(db.prepare(`INSERT INTO orders (code, created_at, customer_name, customer_phone, customer_address, note, method, status, qr_id, total, paid_at, updated_at, customer_id, paid_amount)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       code, t,
       data.customer_name ? String(data.customer_name).trim() : null,
       data.customer_phone ? String(data.customer_phone).trim() : null,
       data.customer_address ? String(data.customer_address).trim() : null,
       data.note ? String(data.note).trim() : null,
-      method, status, qrId, total, status === 'paid' ? t : null, t, customerId,
+      method, status, qrId, total, status === 'paid' ? t : null, t, customerId, prepaid,
     ).lastInsertRowid);
+    if (prepaid > 0) insertPayment(id, prepaid, payMethod(method), status === 'paid' ? null : 'Trả trước khi lên đơn', t);
     const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, unit, qty, price, amount, position) VALUES (?,?,?,?,?,?,?,?)');
     clean.forEach((it, i) => {
       const productId = it.product_id && getProduct(it.product_id) ? it.product_id : null;
@@ -595,10 +606,7 @@ function updateOrder(id, data) {
   return transaction(() => {
     if (data.status !== undefined) {
       if (!STATUSES.includes(data.status)) throw httpError(400, 'Trạng thái không hợp lệ');
-      if (data.status !== o.status) {
-        db.prepare('UPDATE orders SET status = ?, paid_at = ?, updated_at = ? WHERE id = ?')
-          .run(data.status, data.status === 'paid' ? t : null, t, o.id);
-      }
+      if (data.status !== o.status) setStatus(o, data.status, t);
     }
     if (data.method !== undefined) {
       if (!METHODS.includes(data.method)) throw httpError(400, 'Phương thức không hợp lệ');
@@ -619,24 +627,124 @@ function bulkStatus(ids, status) {
   if (!STATUSES.includes(status)) throw httpError(400, 'Trạng thái không hợp lệ');
   const t = now();
   return transaction(() => {
-    const get = db.prepare('SELECT id, code, status, paid_at FROM orders WHERE id = ?');
-    const stmt = db.prepare('UPDATE orders SET status = ?, paid_at = ?, updated_at = ? WHERE id = ?');
+    const get = db.prepare('SELECT * FROM orders WHERE id = ?');
     const before = [];
     for (const id of ids) {
       const o = get.get(Number(id));
       if (!o || o.status === status) continue;
-      before.push(o);
-      stmt.run(status, status === 'paid' ? t : null, t, o.id);
+      before.push(paymentSnapshot(o));
+      setStatus(o, status, t);
     }
     return before;
   });
 }
 
-/** Hoàn tác đổi trạng thái: trả lại đúng trạng thái và ngày thanh toán cũ. */
+/** Hoàn tác đổi trạng thái: trả lại đúng trạng thái, ngày thanh toán và các lần thu tiền cũ. */
 function restoreStatus(before) {
+  transaction(() => { for (const snap of before) restorePayments(snap); });
+}
+
+// ---------- thu tiền (thanh toán một phần) ----------
+const PAY_METHODS = { cash: 'Tiền mặt', transfer: 'Chuyển khoản' };
+const payMethod = (m) => (m === 'transfer' ? 'transfer' : 'cash');
+
+function insertPayment(orderId, amount, method, note, t = now()) {
+  return Number(db.prepare('INSERT INTO order_payments (order_id, amount, method, note, created_at) VALUES (?,?,?,?,?)')
+    .run(orderId, amount, payMethod(method), note || null, t).lastInsertRowid);
+}
+
+function orderPayments(orderId) {
+  return db.prepare('SELECT * FROM order_payments WHERE order_id = ? ORDER BY created_at, id').all(Number(orderId));
+}
+
+/** Tính lại số đã trả từ các lần thu; trả đủ thì chuyển "Đã thanh toán", chưa đủ thì "Chưa thanh toán". */
+function syncPaid(orderId, t = now()) {
+  const o = db.prepare('SELECT id, total, status, paid_at FROM orders WHERE id = ?').get(Number(orderId));
+  if (!o) return;
+  const { sum, last } = db.prepare('SELECT COALESCE(SUM(amount), 0) AS sum, MAX(created_at) AS last FROM order_payments WHERE order_id = ?').get(o.id);
+  const full = o.total > 0 ? sum >= o.total : o.status === 'paid';
+  const paidAt = full ? (o.status === 'paid' && o.paid_at ? o.paid_at : last || t) : null;
+  db.prepare('UPDATE orders SET paid_amount = ?, status = ?, paid_at = ?, updated_at = ? WHERE id = ?').run(sum, full ? 'paid' : 'unpaid', paidAt, t, o.id);
+}
+
+/** Đổi trạng thái bằng nút Đã TT / Chưa TT: Đã TT ghi thêm một lần thu phần còn lại; Chưa TT xóa mọi lần thu. */
+function setStatus(o, status, t = now()) {
+  if (status === 'paid') {
+    const remaining = Math.round((Number(o.total) || 0) - (Number(o.paid_amount) || 0));
+    if (remaining > 0) insertPayment(o.id, remaining, o.method, (Number(o.paid_amount) || 0) > 0 ? 'Thu nốt phần còn lại' : null, t);
+    db.prepare(`UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ?,
+      paid_amount = (SELECT COALESCE(SUM(amount), 0) FROM order_payments WHERE order_id = ?) WHERE id = ?`).run(t, t, o.id, o.id);
+  } else {
+    db.prepare('DELETE FROM order_payments WHERE order_id = ?').run(o.id);
+    db.prepare("UPDATE orders SET status = 'unpaid', paid_at = NULL, paid_amount = 0, updated_at = ? WHERE id = ?").run(t, o.id);
+  }
+}
+
+function paymentSnapshot(o) {
+  return { id: o.id, status: o.status, paid_at: o.paid_at, paid_amount: o.paid_amount, payments: orderPayments(o.id) };
+}
+
+function restorePayments(snap) {
+  db.prepare('DELETE FROM order_payments WHERE order_id = ?').run(snap.id);
+  for (const r of snap.payments || []) insertRow('order_payments', r);
+  db.prepare('UPDATE orders SET status = ?, paid_at = ?, paid_amount = ?, updated_at = ? WHERE id = ?')
+    .run(snap.status, snap.paid_at, snap.paid_amount || 0, now(), snap.id);
+}
+
+/** Ghi một lần thu tiền cho đơn chưa thanh toán đủ. Trả về { order, undo } với undo là bản chụp trước khi thu. */
+function addPayment(orderId, { amount, method, note } = {}) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(orderId));
+  if (!o) throw httpError(404, 'Không tìm thấy đơn hàng');
+  const n = Math.round(parseNumber(amount));
+  if (!(n > 0)) throw httpError(400, 'Số tiền thu không hợp lệ');
+  const remaining = Math.round(o.total - (o.paid_amount || 0));
+  if (remaining <= 0) throw httpError(400, `Đơn ${o.code} đã thanh toán đủ`);
+  if (n > remaining) throw httpError(400, `Số tiền thu lớn hơn số còn nợ của đơn ${o.code} (${remaining.toLocaleString('vi-VN')} ₫)`);
+  const snap = paymentSnapshot(o);
   transaction(() => {
-    const stmt = db.prepare('UPDATE orders SET status = ?, paid_at = ?, updated_at = ? WHERE id = ?');
-    for (const o of before) stmt.run(o.status, o.paid_at, now(), o.id);
+    const t = now();
+    insertPayment(o.id, n, method || o.method, note ? String(note).trim() : null, t);
+    syncPaid(o.id, t);
+  });
+  return { order: getOrder(o.id), snap };
+}
+
+/** Xóa một lần thu ghi nhầm. */
+function deletePayment(orderId, paymentId) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(orderId));
+  if (!o) throw httpError(404, 'Không tìm thấy đơn hàng');
+  if (!db.prepare('SELECT 1 FROM order_payments WHERE id = ? AND order_id = ?').get(Number(paymentId), o.id)) throw httpError(404, 'Không tìm thấy lần thu tiền này');
+  const snap = paymentSnapshot(o);
+  transaction(() => {
+    db.prepare('DELETE FROM order_payments WHERE id = ?').run(Number(paymentId));
+    syncPaid(o.id);
+  });
+  return { order: getOrder(o.id), snap };
+}
+
+function restoreOrderPayments(snap) {
+  transaction(() => restorePayments(snap));
+  return getOrder(snap.id);
+}
+
+/** Lần đầu có thanh toán một phần: thêm cột paid_amount, chuyển đơn đã thanh toán cũ thành một lần thu đủ. */
+function migratePayments() {
+  db.exec(`CREATE TABLE IF NOT EXISTS order_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    amount REAL NOT NULL,
+    method TEXT NOT NULL DEFAULT 'cash',
+    note TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_order_payments_order ON order_payments(order_id);`);
+  if (db.prepare('PRAGMA table_info(orders)').all().some((c) => c.name === 'paid_amount')) return;
+  transaction(() => {
+    db.exec('ALTER TABLE orders ADD COLUMN paid_amount REAL NOT NULL DEFAULT 0');
+    for (const o of db.prepare("SELECT id, total, method, paid_at, created_at FROM orders WHERE status = 'paid' AND total > 0").all()) {
+      insertPayment(o.id, o.total, o.method, null, o.paid_at || o.created_at);
+    }
+    db.exec("UPDATE orders SET paid_amount = total WHERE status = 'paid'");
   });
 }
 
@@ -653,9 +761,10 @@ function deleteOrder(id, restoreStock = true) {
     }
     const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
     const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(o.id);
+    const payments = orderPayments(o.id);
     db.prepare('UPDATE stock_moves SET order_id = NULL WHERE order_id = ?').run(o.id);
     db.prepare('DELETE FROM orders WHERE id = ?').run(o.id);
-    return { row, items, restocked };
+    return { row, items, payments, restocked };
   });
 }
 
@@ -665,7 +774,7 @@ function insertRow(table, row) {
 }
 
 /** Hoàn tác hủy đơn: ghi lại đơn với đúng mã, sản phẩm; trừ lại phần tồn kho đã cộng khi hủy. */
-function restoreOrder({ row, items, restocked }) {
+function restoreOrder({ row, items, payments = [], restocked }) {
   if (db.prepare('SELECT 1 FROM orders WHERE id = ? OR code = ?').get(row.id, row.code)) {
     throw httpError(409, `Mã đơn ${row.code} đã được dùng cho đơn khác, không hoàn tác được`);
   }
@@ -673,6 +782,7 @@ function restoreOrder({ row, items, restocked }) {
     if (row.customer_id && !getCustomer(row.customer_id)) row = { ...row, customer_id: null };
     insertRow('orders', row);
     for (const it of items) insertRow('order_items', { ...it, product_id: it.product_id && getProduct(it.product_id) ? it.product_id : null });
+    for (const pay of payments) insertRow('order_payments', pay);
     for (const r of restocked) changeStock(r.product_id, -r.qty, `Hoàn tác hủy đơn ${row.code}`, row.id);
     return getOrder(row.id);
   });
@@ -703,7 +813,9 @@ function listOrders(q = {}) {
 }
 
 function orderCounts() {
-  return db.prepare('SELECT method, status, COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM orders GROUP BY method, status').all();
+  return db.prepare(`SELECT method, status, COUNT(*) AS n, COALESCE(SUM(total),0) AS total,
+      COALESCE(SUM(total - paid_amount),0) AS due, SUM(CASE WHEN paid_amount > 0 AND status = 'unpaid' THEN 1 ELSE 0 END) AS partial
+    FROM orders GROUP BY method, status`).all();
 }
 
 // ---------- khách hàng ----------
@@ -733,14 +845,16 @@ function getCustomer(id) {
 
 function listCustomers() {
   return db.prepare(`SELECT c.*, COUNT(o.id) AS order_count, COALESCE(SUM(o.total), 0) AS total_spent,
-      COALESCE(SUM(CASE WHEN o.status = 'unpaid' THEN o.total END), 0) AS debt, MAX(o.created_at) AS last_order
+      COALESCE(SUM(CASE WHEN o.status = 'unpaid' THEN o.total - o.paid_amount END), 0) AS debt,
+      SUM(CASE WHEN o.status = 'unpaid' THEN 1 ELSE 0 END) AS unpaid_count,
+      MIN(CASE WHEN o.status = 'unpaid' THEN o.created_at END) AS oldest_unpaid, MAX(o.created_at) AS last_order
     FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY c.name COLLATE NOCASE`).all();
 }
 
 function customerDetail(id) {
   const c = listCustomers().find((x) => x.id === Number(id));
   if (!c) throw httpError(404, 'Không tìm thấy khách hàng');
-  c.orders = db.prepare(`SELECT id, code, created_at, method, status, total FROM orders WHERE customer_id = ?
+  c.orders = db.prepare(`SELECT id, code, created_at, method, status, total, paid_amount FROM orders WHERE customer_id = ?
     ORDER BY created_at DESC, id DESC LIMIT 100`).all(c.id);
   return c;
 }
@@ -846,22 +960,22 @@ function stats({ period = 'day', date }) {
   }
   const range = [from + ' 00:00:00', to + ' 23:59:59'];
   const summary = db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(total),0) AS revenue,
-      COALESCE(SUM(CASE WHEN status='paid' THEN total END),0) AS paid,
-      COALESCE(SUM(CASE WHEN status='unpaid' THEN total END),0) AS unpaid
+      COALESCE(SUM(paid_amount),0) AS paid,
+      COALESCE(SUM(total - paid_amount),0) AS unpaid
     FROM orders WHERE created_at BETWEEN ? AND ?`).get(...range);
-  const byMethod = db.prepare(`SELECT method, status, COUNT(*) AS n, COALESCE(SUM(total),0) AS total
+  const byMethod = db.prepare(`SELECT method, status, COUNT(*) AS n, COALESCE(SUM(total),0) AS total, COALESCE(SUM(total - paid_amount),0) AS due
     FROM orders WHERE created_at BETWEEN ? AND ? GROUP BY method, status`).all(...range);
   const sFrom = series.keys[0].length === 7 ? series.keys[0] + '-01 00:00:00' : series.keys[0] + ' 00:00:00';
   const lastKey = series.keys[series.keys.length - 1];
   const sTo = lastKey.length === 7 ? `${lastKey}-31 23:59:59` : lastKey + ' 23:59:59';
   const raw = db.prepare(`SELECT ${series.group} AS k, COUNT(*) AS orders, COALESCE(SUM(total),0) AS revenue,
-      COALESCE(SUM(CASE WHEN status='paid' THEN total END),0) AS paid
+      COALESCE(SUM(paid_amount),0) AS paid
     FROM orders WHERE created_at BETWEEN ? AND ? GROUP BY k`).all(sFrom, sTo);
   const map = new Map(raw.map((r) => [r.k, r]));
   const top = db.prepare(`SELECT i.name, SUM(i.qty) AS qty, SUM(i.amount) AS amount FROM order_items i
     JOIN orders o ON o.id = i.order_id WHERE o.created_at BETWEEN ? AND ? GROUP BY lower(i.name) ORDER BY amount DESC LIMIT 8`).all(...range);
-  const debt = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM orders WHERE status = 'unpaid'`).get();
-  const recent = db.prepare(`SELECT id, code, created_at, customer_name, method, status, total FROM orders
+  const debt = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total - paid_amount),0) AS total FROM orders WHERE status = 'unpaid'`).get();
+  const recent = db.prepare(`SELECT id, code, created_at, customer_name, method, status, total, paid_amount FROM orders
     WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 8`).all(...range);
   return {
     period, date: d, from, to, summary, byMethod, top, debt, recent,
@@ -891,12 +1005,14 @@ function backupTo(file) {
 
 seedDefaultColumns();
 migrateCustomers();
+migratePayments();
 
 module.exports = {
   conn: db, DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
   getColumns, roleColumn, addColumn, updateColumn, reorderColumns, dropColumn,
   listProducts, getProduct, createProduct, updateProduct, deleteProducts, productUsage, adjustStock, stockMoves, importProducts,
   listQr, getQr, saveQr, deleteQr,
+  PAY_METHODS, addPayment, deletePayment, restoreOrderPayments, paymentSnapshot,
   createOrder, getOrder, updateOrder, bulkStatus, restoreStatus, deleteOrder, restoreOrder, markPrinted, listOrders, orderCounts,
   listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer, restoreCustomer,
   stats, getSettings, saveSettings, backupTo,

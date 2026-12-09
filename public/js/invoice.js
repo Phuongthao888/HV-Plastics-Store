@@ -50,8 +50,15 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
     : `<tr><td colspan="${editable ? 5 : 4}" class="inv-empty">Chưa có sản phẩm. Tìm và chọn sản phẩm ở bên trái.</td></tr>`;
 
   const qr = order.method === 'transfer' ? order.qr : null;
+  const paid = Number(order.paid_amount) || 0;
+  const partial = order.status === 'unpaid' && paid > 0;
+  const due = Math.max(0, total - paid);
+  const statusText = order.status === 'paid' ? 'ĐÃ THANH TOÁN' : partial ? 'ĐÃ TRẢ MỘT PHẦN' : 'CHƯA THANH TOÁN';
   const statusLine = order.method !== 'debt' && order.status
-    ? `<div class="inv-row"><span>Trạng thái:</span><span class="inv-status">${order.status === 'paid' ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}</span></div>` : '';
+    ? `<div class="inv-row"><span>Trạng thái:</span><span class="inv-status">${statusText}</span></div>` : '';
+  const paidLines = partial
+    ? `<div class="inv-row"><span>Đã trả:</span><span>${money(paid)} đ</span></div>
+      <div class="inv-row inv-due"><span>Còn lại:</span><span>${money(due)} đ</span></div>` : '';
 
   return `<div class="invoice paper-${esc(paper)}">
     <div class="inv-center">
@@ -73,6 +80,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
     <div class="inv-row"><span>Tổng số lượng:</span><span data-qty>${fmtNum(totalQty)}</span></div>
     <div class="inv-total"><span>TỔNG CỘNG</span><span data-total>${money(total)} đ</span></div>
     <div class="inv-words" data-words>${esc(numberToWords(total))}</div>
+    ${paidLines}
     <div class="inv-sep"></div>
     <div class="inv-row"><span>Thanh toán:</span><b>${esc(METHODS[order.method] || '')}</b></div>
     ${statusLine}
@@ -86,7 +94,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
     </div>` : ''}
     ${order.note ? `<div style="margin-top:6px">Ghi chú: ${esc(order.note)}</div>` : ''}
     ${settings.invoice_footer ? `<div class="inv-footer">${esc(settings.invoice_footer)}</div>` : ''}
-    ${order.method === 'debt' ? `<div class="inv-debt">CÔNG NỢ<small>Khách hàng thanh toán sau · ${order.status === 'paid' ? 'Đã tất toán' : 'Chưa thanh toán'}</small></div>` : ''}
+    ${order.method === 'debt' ? `<div class="inv-debt">CÔNG NỢ<small>Khách hàng thanh toán sau · ${order.status === 'paid' ? 'Đã tất toán' : partial ? `Còn nợ ${money(due)} đ` : 'Chưa thanh toán'}</small></div>` : ''}
   </div>`;
 }
 

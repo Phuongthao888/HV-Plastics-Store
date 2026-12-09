@@ -3,6 +3,15 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export const METHODS = { cash: 'Tiền mặt', transfer: 'Chuyển khoản', debt: 'Công nợ' };
 export const STATUSES = { paid: 'Đã thanh toán', unpaid: 'Chưa thanh toán' };
+export const PAY_METHODS = { cash: 'Tiền mặt', transfer: 'Chuyển khoản' };
+
+/** Số tiền đơn còn nợ (tổng trừ đã trả). */
+export function dueOf(o) {
+  if (!o || o.status === 'paid') return 0;
+  return Math.max(0, Math.round((Number(o.total) || 0) - (Number(o.paid_amount) || 0)));
+}
+/** Đơn chưa thanh toán đủ nhưng khách đã trả một phần. */
+export const isPartial = (o) => !!o && o.status === 'unpaid' && Number(o.paid_amount) > 0;
 
 export function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -211,10 +220,11 @@ export function confirmBox(message, { okLabel = 'Đồng ý', cancelLabel = 'H�
   });
 }
 
-export function statusBadge(status) {
-  return status === 'paid'
-    ? `<span class="badge badge-ok">${STATUSES.paid}</span>`
-    : `<span class="badge badge-warn">${STATUSES.unpaid}</span>`;
+/** Nhãn trạng thái. Truyền thêm đơn (o) để hiện "Trả một phần" khi khách đã trả một ít. */
+export function statusBadge(status, o) {
+  if (status === 'paid') return `<span class="badge badge-ok">${STATUSES.paid}</span>`;
+  if (isPartial(o)) return `<span class="badge badge-info" title="Đã trả ${fmtMoney(o.paid_amount)}, còn ${fmtMoney(dueOf(o))}">Trả một phần</span>`;
+  return `<span class="badge badge-warn">${STATUSES.unpaid}</span>`;
 }
 
 export function methodBadge(method) {

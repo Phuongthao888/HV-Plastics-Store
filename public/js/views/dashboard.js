@@ -91,7 +91,7 @@ async function load() {
       <div class="row"><b>${l}</b><span class="spacer"></span><b class="num">${fmtMoney(tot)}</b></div>
       <div style="display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--hover);margin:6px 0">
         <div style="width:${(p.total / maxM) * 100}%;background:var(--ok)"></div><div style="width:${(u.total / maxM) * 100}%;background:var(--warn)"></div></div>
-      <div class="row small muted"><span>Đã TT: ${p.n} đơn · ${fmtMoney(p.total)}</span><span class="spacer"></span><span>Chưa TT: ${u.n} đơn · ${fmtMoney(u.total)}</span></div>
+      <div class="row small muted"><span>Đã TT: ${p.n} đơn · ${fmtMoney(p.total)}</span><span class="spacer"></span><span>Chưa TT: ${u.n} đơn · còn ${fmtMoney(u.due ?? u.total)}</span></div>
     </div>`;
   }).join('');
 
@@ -103,7 +103,7 @@ async function load() {
   $('#dash-recent', root).innerHTML = d.recent.length
     ? `<table class="table small"><tbody>${d.recent.map((o) => `<tr data-id="${o.id}" style="cursor:pointer">
         <td><div class="mono bold">${esc(o.code)}</div><div class="muted">${fmtDate(o.created_at)}${o.customer_name ? ' · ' + esc(o.customer_name) : ''}</div></td>
-        <td>${methodBadge(o.method)}<br>${statusBadge(o.status)}</td><td class="num bold">${fmtMoney(o.total)}</td></tr>`).join('')}</tbody></table>`
+        <td>${methodBadge(o.method)}<br>${statusBadge(o.status, o)}</td><td class="num bold">${fmtMoney(o.total)}</td></tr>`).join('')}</tbody></table>`
     : '<div class="empty">Chưa có đơn hàng trong kỳ</div>';
   $('#dash-recent', root).onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) openOrder(Number(tr.dataset.id), load); };
 }

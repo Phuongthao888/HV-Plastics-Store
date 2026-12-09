@@ -1,6 +1,6 @@
 // Quản lý thanh toán: 3 danh sách theo phương thức (Tiền mặt / Chuyển khoản / Công nợ),
 // trong mỗi danh sách tích chọn xem Chưa thanh toán / Đã thanh toán, đổi trạng thái là danh sách cập nhật ngay.
-import { $, $$, esc, fmtMoney, fmtDate, toast, undoToast, modal, confirmBox, debounce, download, METHODS, STATUSES, statusBadge, methodBadge } from '../utils.js';
+import { $, $$, esc, fmtMoney, fmtDate, toast, undoToast, modal, confirmBox, debounce, download, parseNum, moneyInput, METHODS, STATUSES, PAY_METHODS, statusBadge, methodBadge, dueOf, isPartial } from '../utils.js';
 
 const orderLine = (o) => `${o.code} · ${o.customer_name || 'Khách lẻ'} · ${fmtMoney(o.total)}`;
 const PAID_NOTE = {
@@ -17,7 +17,7 @@ function orderDetailHtml(o, status) {
       <span class="mono bold">${esc(o.code)}</span>
       <span class="small muted">${esc(fmtDate(o.created_at))}</span>
       ${methodBadge(o.method)}
-      <span class="cf-change">${statusBadge(o.status)}${status ? `<span class="muted">→</span>${statusBadge(status)}` : ''}</span>
+      <span class="cf-change">${statusBadge(o.status, o)}${status ? `<span class="muted">→</span>${statusBadge(status)}` : ''}</span>
     </div>
     <div class="small" style="margin:4px 0 6px"><span class="muted">Khách:</span> ${cust}</div>
     <table class="cf-items">
@@ -26,7 +26,9 @@ function orderDetailHtml(o, status) {
         <td>${esc(it.name)}${it.unit ? ` <span class="muted">(${esc(it.unit)})</span>` : ''}</td>
         <td class="num">${qty(it.qty)}</td><td class="num">${fmtMoney(it.price)}</td><td class="num">${fmtMoney(it.amount)}</td>
       </tr>`).join('')}</tbody>
-      <tfoot><tr><td colspan="3">Tổng cộng</td><td class="num">${fmtMoney(o.total)}</td></tr></tfoot>
+      <tfoot><tr><td colspan="3">Tổng cộng</td><td class="num">${fmtMoney(o.total)}</td></tr>
+        ${isPartial(o) ? `<tr class="cf-paid"><td colspan="3">Đã trả (${(o.payments || []).length} lần)</td><td class="num">${fmtMoney(o.paid_amount)}</td></tr>
+        <tr><td colspan="3">Còn nợ</td><td class="num">${fmtMoney(dueOf(o))}</td></tr>` : ''}</tfoot>
     </table>
     ${o.note ? `<div class="small" style="margin-top:6px"><span class="muted">Ghi chú:</span> ${esc(o.note)}</div>` : ''}
   </div>`;
@@ -37,8 +39,18 @@ export async function confirmStatus(list, status) {
   let changing = list.filter((o) => o.status !== status);
   if (!changing.length) return false;
   // Danh sách chỉ có tóm tắt: tải đủ sản phẩm của từng đơn để hiển thị.
-  if (changing.some((o) => !o.items)) {
-    try { changing = await Promise.all(changing.map((o) => (o.items ? o : api.get(`/api/orders/${o.id}`)))); } catch (e) { toast(e.message, 'error'); return false; }
+  if (changing.some((o) => !o.items || !o.payments)) {
+    try { changing = await Promise.all(changing.map((o) => (o.items && o.payments ? o : api.get(`/api/orders/${o.id}`)))); } catch (e) { toast(e.message, 'error'); return false; }
+  }
+  const notes = [PAID_NOTE[status]];
+  const partial = changing.filter(isPartial);
+  if (status === 'paid' && partial.length) {
+    notes.push(`${partial.length} đơn khách đã trả một phần: ghi nhận thu nốt ${fmtMoney(partial.reduce((s, o) => s + dueOf(o), 0))} còn lại.`);
+  }
+  const withPay = changing.filter((o) => (o.payments || []).length);
+  if (status === 'unpaid' && withPay.length) {
+    const n = withPay.reduce((s, o) => s + o.payments.length, 0);
+    notes.push(`${n} lần thu tiền đã ghi (tổng ${fmtMoney(withPay.reduce((s, o) => s + (Number(o.paid_amount) || 0), 0))}) sẽ bị xóa: đơn trở về chưa trả đồng nào.`);
   }
   const total = changing.reduce((s, o) => s + (Number(o.total) || 0), 0);
   const msg = changing.length === 1
@@ -49,9 +61,86 @@ export async function confirmStatus(list, status) {
     okLabel: status === 'paid' ? 'Đánh dấu đã thanh toán' : 'Chuyển về chưa thanh toán',
     danger: status === 'unpaid',
     html: `<div class="cf-orders">${changing.map((o) => orderDetailHtml(o, status)).join('')}</div>`,
-    note: PAID_NOTE[status],
+    note: notes.join(' '),
     wide: changing.length > 1,
   });
+}
+
+/**
+ * Hộp thu tiền cho một đơn: nhập số tiền (mặc định = số còn nợ), hình thức, ghi chú.
+ * Thu đủ thì đơn tự chuyển sang "Đã thanh toán". onDone(order) chạy sau khi lưu (và sau khi hoàn tác).
+ */
+export async function collectPayment(orderOrId, onDone) {
+  let o;
+  try { o = await api.get(`/api/orders/${orderOrId.id ?? orderOrId}`); } catch (e) { return toast(e.message, 'error'); }
+  const due = dueOf(o);
+  if (!due) return toast(`Đơn ${o.code} đã thanh toán đủ`);
+  const body = document.createElement('form');
+  body.innerHTML = `
+    <div class="pay-sum">
+      <div><span class="muted small">Tổng đơn</span><b>${fmtMoney(o.total)}</b></div>
+      <div><span class="muted small">Đã trả</span><b>${fmtMoney(o.paid_amount)}</b></div>
+      <div><span class="muted small">Còn nợ</span><b class="text-warn">${fmtMoney(due)}</b></div>
+    </div>
+    <div class="small" style="margin:8px 0 12px"><span class="mono bold">${esc(o.code)}</span> · ${esc(o.customer_name || 'Khách lẻ')} · ${esc(fmtDate(o.created_at))}</div>
+    ${paymentsTable(o)}
+    <div class="form-grid" style="margin-top:12px">
+      <label class="field"><span>Số tiền thu lần này *</span><input class="input" name="amount" value="${esc(new Intl.NumberFormat('vi-VN').format(due))}" autocomplete="off">
+        <span class="field-hint" data-hint></span></label>
+      <label class="field"><span>Hình thức</span><select class="select" name="method">
+        ${Object.entries(PAY_METHODS).map(([k, v]) => `<option value="${k}"${(o.method === 'transfer' ? 'transfer' : 'cash') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="field full"><span>Ghi chú</span><input class="input" name="note" placeholder="vd: khách chuyển khoản lần 2"></label>
+    </div>`;
+  const hint = () => {
+    const n = parseNum(body.amount.value);
+    $('[data-hint]', body).textContent = Number.isNaN(n) || n <= 0 ? 'Nhập số tiền khách trả'
+      : n > due ? `Lớn hơn số còn nợ (${fmtMoney(due)})`
+        : n === due ? 'Thu đủ: đơn sẽ chuyển sang Đã thanh toán' : `Sau lần này còn nợ ${fmtMoney(due - n)}`;
+  };
+  moneyInput(body.amount);
+  body.amount.addEventListener('input', hint);
+  hint();
+  body.addEventListener('submit', (e) => e.preventDefault());
+  modal({
+    title: `Thu tiền đơn ${o.code}`,
+    body,
+    actions: [
+      { label: 'Hủy' },
+      {
+        label: 'Ghi nhận thu tiền', cls: 'btn-primary', onClick: async () => {
+          const amount = parseNum(body.amount.value);
+          if (Number.isNaN(amount) || amount <= 0) { toast('Số tiền thu không hợp lệ', 'error'); body.amount.focus(); return false; }
+          if (amount > due) { toast(`Số tiền lớn hơn số còn nợ (${fmtMoney(due)})`, 'error'); body.amount.focus(); return false; }
+          const r = await api.post(`/api/orders/${o.id}/payments`, { amount, method: body.method.value, note: body.note.value });
+          const { undo, ...next } = r;
+          onDone?.(next);
+          undoToast(next.status === 'paid' ? `Đã thu đủ đơn ${o.code}` : `Đã thu ${fmtMoney(amount)} · ${o.code} còn nợ ${fmtMoney(dueOf(next))}`, undo,
+            async () => onDone?.(await api.get(`/api/orders/${o.id}`)));
+        },
+      },
+    ],
+  });
+}
+
+/** Các lần thu tiền của đơn. deletable: dạng danh sách gọn (cột hẹp) kèm nút xóa từng lần. */
+function paymentsTable(o, deletable = false) {
+  const list = o.payments || [];
+  if (!list.length) return '<div class="small muted">Chưa có lần thu tiền nào.</div>';
+  if (deletable) {
+    return `<div class="pay-list">${list.map((p) => `<div class="pay-item" data-pid="${p.id}">
+        <div class="grow"><div><b>${fmtMoney(p.amount)}</b> <span class="muted">· ${esc(PAY_METHODS[p.method] || p.method)}</span></div>
+          <div class="small muted">${esc(fmtDate(p.created_at))}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
+        <button type="button" class="btn btn-sm btn-ghost btn-danger" data-del-pay title="Xóa lần thu ghi nhầm">Xóa</button>
+      </div>`).join('')}
+      <div class="pay-item pay-total"><span class="grow">Đã trả</span><b>${fmtMoney(o.paid_amount)}</b></div></div>`;
+  }
+  return `<table class="cf-items pay-hist">
+    <thead><tr><th>Thời gian</th><th>Hình thức</th><th>Ghi chú</th><th class="num">Số tiền</th>${deletable ? '<th></th>' : ''}</tr></thead>
+    <tbody>${list.map((p) => `<tr data-pid="${p.id}"><td class="nowrap">${esc(fmtDate(p.created_at))}</td><td>${esc(PAY_METHODS[p.method] || p.method)}</td>
+      <td class="small">${esc(p.note || '')}</td><td class="num">${fmtMoney(p.amount)}</td>
+      ${deletable ? '<td class="num"><button type="button" class="btn btn-sm btn-ghost btn-danger" data-del-pay title="Xóa lần thu ghi nhầm">Xóa</button></td>' : ''}</tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="3">Đã trả</td><td class="num">${fmtMoney(o.paid_amount)}</td>${deletable ? '<td></td>' : ''}</tr></tfoot>
+  </table>`;
 }
 import { api } from '../api.js';
 import { store } from '../store.js';
@@ -145,7 +234,7 @@ function renderMethods() {
     return `<button type="button" class="card" data-m="${m}" style="text-align:left;cursor:pointer;${active ? 'border-color:var(--text);box-shadow:0 0 0 1px var(--text)' : ''}">
       <div class="row"><span class="bold" style="font-size:15px">${label}</span><span class="spacer"></span>${active ? '<span class="badge">Đang xem</span>' : ''}</div>
       <div class="row small" style="margin-top:8px;justify-content:space-between">
-        <span><span class="muted">Chưa TT:</span> <b>${u.n}</b> · ${fmtMoney(u.total)}</span>
+        <span><span class="muted">Chưa TT:</span> <b>${u.n}</b> · ${fmtMoney(u.due ?? u.total)}${u.partial ? ` <span class="muted">(${u.partial} trả một phần)</span>` : ''}</span>
         <span><span class="muted">Đã TT:</span> <b>${p.n}</b></span>
       </div></button>`;
   }).join('');
@@ -153,7 +242,7 @@ function renderMethods() {
 
 function renderTable() {
   const table = $('#pay-table', root);
-  const sum = (s) => orders.filter((o) => o.status === s).reduce((t, o) => t + o.total, 0);
+  const sum = (s) => orders.filter((o) => o.status === s).reduce((t, o) => t + (s === 'unpaid' ? dueOf(o) : o.total), 0);
   const statuses = Object.keys(state.show).filter((k) => state.show[k]);
   $('#pay-summary', root).innerHTML = `<span class="bold">${METHODS[state.method]}</span><span class="muted">·</span>
     <span>${orders.length} đơn</span>
@@ -176,13 +265,14 @@ function renderTable() {
       <td class="nowrap">${fmtDate(o.created_at)}</td>
       <td>${esc(o.customer_name || '')}${o.customer_phone ? `<div class="small muted">${esc(o.customer_phone)}</div>` : ''}${!o.customer_name && !o.customer_phone ? '<span class="muted">Khách lẻ</span>' : ''}</td>
       <td class="small" style="max-width:280px">${esc(o.item_names || '')}${o.item_count > 4 ? ` <span class="muted">+${o.item_count - 4}</span>` : ''}</td>
-      <td class="num bold">${fmtMoney(o.total)}</td>
+      <td class="num bold">${fmtMoney(o.total)}${isPartial(o) ? `<div class="small muted" style="font-weight:400">đã trả ${fmtMoney(o.paid_amount)}</div><div class="small text-warn">còn ${fmtMoney(dueOf(o))}</div>` : ''}</td>
       <td><div class="status-pick" style="width:230px">
         <button type="button" class="paid${o.status === 'paid' ? ' active' : ''}" data-status="paid">Đã TT</button>
         <button type="button" class="unpaid${o.status === 'unpaid' ? ' active' : ''}" data-status="unpaid">Chưa TT</button></div>
-        ${o.paid_at && o.status === 'paid' ? `<div class="small muted">lúc ${fmtDate(o.paid_at)}</div>` : ''}</td>
+        ${o.paid_at && o.status === 'paid' ? `<div class="small muted">lúc ${fmtDate(o.paid_at)}</div>` : ''}${isPartial(o) ? '<span class="badge badge-info" style="margin-top:4px">Trả một phần</span>' : ''}</td>
       <td class="actions">
         <button class="btn btn-sm btn-ghost btn-icon" data-print title="In hóa đơn${o.print_count ? ` (đã in ${o.print_count} lần)` : ''}"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg></button>
+        ${o.status === 'unpaid' ? '<button class="btn btn-sm" data-collect title="Ghi nhận khách trả một phần hoặc trả đủ">Thu tiền</button>' : ''}
         <button class="btn btn-sm" data-view>Chi tiết</button>
       </td></tr>`).join('')}
       ${orders.length ? '' : `<tr><td colspan="8" class="empty">Không có đơn ${METHODS[state.method].toLowerCase()} nào ${statuses.length === 1 ? STATUSES[statuses[0]].toLowerCase() : ''}</td></tr>`}
@@ -204,6 +294,7 @@ function renderTable() {
       } catch (err) { toast(err.message, 'error'); }
       return;
     }
+    if (e.target.closest('[data-collect]')) { collectPayment(o, () => load()); return; }
     if (e.target.closest('[data-print]')) {
       const full = await api.get(`/api/orders/${o.id}`);
       if (await printOrder(full)) load();
@@ -237,13 +328,17 @@ export async function openOrder(id, onChange) {
     body.innerHTML = `<div class="grid order-detail">
       <div class="paper-preview">${renderInvoice(o)}</div>
       <div class="stack">
-        <div class="row">${methodBadge(o.method)} ${statusBadge(o.status)}</div>
+        <div class="row">${methodBadge(o.method)} ${statusBadge(o.status, o)}</div>
         <div class="small muted">Tạo lúc ${fmtDate(o.created_at)}${o.paid_at ? ` · Thanh toán lúc ${fmtDate(o.paid_at)}` : ''} · In ${o.print_count} lần</div>
         <div><div class="small bold" style="margin-bottom:6px">Trạng thái</div>
           <div class="status-pick"><button type="button" class="paid${o.status === 'paid' ? ' active' : ''}" data-s="paid">Đã thanh toán</button>
           <button type="button" class="unpaid${o.status === 'unpaid' ? ' active' : ''}" data-s="unpaid">Chưa thanh toán</button></div></div>
         <div><div class="small bold" style="margin-bottom:6px">Phương thức</div>
           <div class="method-pick">${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}" class="${o.method === k ? 'active' : ''}">${v}</button>`).join('')}</div></div>
+        <div><div class="small bold row" style="margin-bottom:6px">Các lần thu tiền<span class="spacer"></span>
+            ${o.status === 'unpaid' ? '<button type="button" class="btn btn-sm btn-primary" data-collect>Thu tiền</button>' : ''}</div>
+          ${isPartial(o) ? `<div class="small" style="margin-bottom:6px">Còn nợ <b class="text-warn">${fmtMoney(dueOf(o))}</b> / tổng ${fmtMoney(o.total)}</div>` : ''}
+          ${paymentsTable(o, true)}</div>
         ${o.method === 'transfer' ? `<div><div class="small bold" style="margin-bottom:6px">Mã QR</div>
           <select class="select" data-qr><option value="">— Không in QR —</option>${store.qr.map((q) => `<option value="${q.id}"${q.id === o.qr_id ? ' selected' : ''}>${esc(q.label)}</option>`).join('')}</select></div>` : ''}
         <button class="btn btn-primary" data-print><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>In hóa đơn</button>
@@ -268,6 +363,27 @@ export async function openOrder(id, onChange) {
     } catch (e) { toast(e.message, 'error'); }
   };
   body.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-collect]')) {
+      return collectPayment(o, (next) => { if (body.isConnected) { o = next; draw(); } onChange?.(); });
+    }
+    const delPay = e.target.closest('[data-del-pay]');
+    if (delPay) {
+      const p = o.payments.find((x) => x.id === Number(delPay.closest('[data-pid]').dataset.pid));
+      if (!p) return;
+      const ok = await confirmBox(`Xóa lần thu ${fmtMoney(p.amount)} lúc ${fmtDate(p.created_at)} của đơn ${o.code}?`, {
+        title: 'Xác nhận xóa lần thu tiền', okLabel: 'Xóa lần thu', cancelLabel: 'Giữ lại', danger: true,
+        details: [`${PAY_METHODS[p.method] || p.method}${p.note ? ' · ' + p.note : ''}`, `Đã trả sau khi xóa: ${fmtMoney((Number(o.paid_amount) || 0) - p.amount)} / ${fmtMoney(o.total)}`],
+        note: o.status === 'paid' ? 'Đơn sẽ chuyển về “Chưa thanh toán” vì không còn trả đủ.' : 'Dùng khi ghi nhầm số tiền.',
+      });
+      if (!ok) return;
+      try {
+        const r = await api.del(`/api/orders/${o.id}/payments/${p.id}`);
+        const { undo, ...next } = r;
+        o = next; draw(); onChange?.();
+        undoToast(`Đã xóa lần thu ${fmtMoney(p.amount)}`, undo, async () => { onChange?.(); if (body.isConnected) { o = await api.get(`/api/orders/${o.id}`); draw(); } });
+      } catch (err) { toast(err.message, 'error'); }
+      return;
+    }
     const s = e.target.closest('[data-s]');
     if (s && s.dataset.s !== o.status) {
       if (!(await confirmStatus([o], s.dataset.s))) return;
@@ -316,8 +432,11 @@ export async function openOrder(id, onChange) {
 
 function exportExcel() {
   if (!window.XLSX) return toast('Thư viện Excel chưa tải xong', 'error');
-  const aoa = [['Mã đơn', 'Ngày', 'Khách hàng', 'SĐT', 'Sản phẩm', 'Tổng tiền', 'Phương thức', 'Trạng thái', 'Ngày thanh toán']];
-  for (const o of orders) aoa.push([o.code, o.created_at, o.customer_name || '', o.customer_phone || '', o.item_names || '', o.total, METHODS[o.method], STATUSES[o.status], o.paid_at || '']);
+  const aoa = [['Mã đơn', 'Ngày', 'Khách hàng', 'SĐT', 'Sản phẩm', 'Tổng tiền', 'Đã trả', 'Còn nợ', 'Phương thức', 'Trạng thái', 'Ngày thanh toán']];
+  for (const o of orders) {
+    aoa.push([o.code, o.created_at, o.customer_name || '', o.customer_phone || '', o.item_names || '', o.total, Number(o.paid_amount) || 0, dueOf(o),
+      METHODS[o.method], isPartial(o) ? 'Trả một phần' : STATUSES[o.status], o.paid_at || '']);
+  }
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Thanh toan');
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });

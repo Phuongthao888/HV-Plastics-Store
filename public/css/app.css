@@ -218,6 +218,15 @@ table.table { width: 100%; border-collapse: collapse; }
 .cf-items th.num { text-align: right; }
 .cf-items td { padding: 4px 6px; border-bottom: 1px dashed var(--border); }
 .cf-items tfoot td { border-bottom: 0; font-weight: 700; padding-top: 6px; }
+.cf-items tfoot tr.cf-paid td { font-weight: 500; color: var(--muted); }
+.text-warn { color: var(--warn); }
+.pay-list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.pay-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.pay-item:last-child { border-bottom: 0; }
+.pay-total { background: var(--surface-2); font-weight: 600; }
+.pay-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pay-sum > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; background: var(--surface-2); }
+.pay-sum b { font-size: 16px; font-variant-numeric: tabular-nums; }
 .ac .results { max-height: 320px; }
 .search-box .input { height: 44px; font-size: 15px; padding-left: 40px; }
 .search-box > svg { position: absolute; left: 12px; top: 13px; color: var(--muted); }
@@ -262,6 +271,10 @@ table.table { width: 100%; border-collapse: collapse; }
 .qr-check svg { width: 13px; height: 13px; stroke-width: 3; }
 .qr-opt.active .qr-check { display: grid; }
 .status-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-width: 66%; }
+.status-row { display: flex; gap: 10px; align-items: flex-start; }
+.status-row .status-pick { flex: 2; max-width: none; }
+.prepaid { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.prepaid .input { padding-top: 7px; padding-bottom: 7px; }
 .status-pick button { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 8px; padding: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
 .status-pick button.active.paid { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
 .status-pick button.active.unpaid { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }

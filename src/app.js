@@ -128,16 +128,22 @@ route('GET', '/api/orders/:id', ({ params }) => {
 });
 route('PUT', '/api/orders/:id', ({ params, body }) => {
   const prev = db.getOrder(params.id);
+  const before = prev && body.status !== undefined && prev.status !== body.status ? [db.paymentSnapshot(prev)] : null;
   const o = db.updateOrder(params.id, body);
-  if (prev && body.status !== undefined && prev.status !== o.status) {
-    const before = [{ id: prev.id, status: prev.status, paid_at: prev.paid_at }];
-    o.undo = offerUndo('Đổi trạng thái', () => db.restoreStatus(before));
-  }
+  if (before && prev.status !== o.status) o.undo = offerUndo('Đổi trạng thái', () => db.restoreStatus(before));
   return o;
 });
 route('DELETE', '/api/orders/:id', ({ params, query }) => {
   const snap = db.deleteOrder(params.id, query.restore !== '0');
   return { ok: true, undo: offerUndo('Hủy đơn', () => db.restoreOrder(snap)) };
+});
+route('POST', '/api/orders/:id/payments', ({ params, body }) => {
+  const { order, snap } = db.addPayment(params.id, body);
+  return { ...order, undo: offerUndo('Thu tiền', () => db.restoreOrderPayments(snap)) };
+});
+route('DELETE', '/api/orders/:id/payments/:pid', ({ params }) => {
+  const { order, snap } = db.deletePayment(params.id, params.pid);
+  return { ...order, undo: offerUndo('Xóa lần thu tiền', () => db.restoreOrderPayments(snap)) };
 });
 route('POST', '/api/orders/:id/printed', ({ params }) => db.markPrinted(params.id));
 route('POST', '/api/orders/:id/print', async ({ params }) => {

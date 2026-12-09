@@ -126,7 +126,7 @@ async function remove(c) {
       ${d.orders.length ? `<table class="cf-items">
         <thead><tr><th>Mã đơn</th><th>Ngày</th><th>Thanh toán</th><th>Trạng thái</th><th class="num">Tổng tiền</th></tr></thead>
         <tbody>${d.orders.map((o) => `<tr><td class="mono">${esc(o.code)}</td><td class="nowrap">${esc(fmtDate(o.created_at))}</td>
-          <td>${methodBadge(o.method)}</td><td>${statusBadge(o.status)}</td><td class="num">${fmtMoney(o.total)}</td></tr>`).join('')}</tbody>
+          <td>${methodBadge(o.method)}</td><td>${statusBadge(o.status, o)}</td><td class="num">${fmtMoney(o.total)}</td></tr>`).join('')}</tbody>
       </table>` : '<div class="small muted">Chưa có đơn hàng nào.</div>'}
     </div></div>`;
   const notes = ['Chỉ xóa khỏi danh sách khách hàng.'];
@@ -168,7 +168,7 @@ async function openDetail(c) {
       <div class="table-wrap" style="max-height:50vh"><table class="table">
         <thead><tr><th>Mã đơn</th><th>Ngày</th><th>Thanh toán</th><th>Trạng thái</th><th class="num">Tổng tiền</th></tr></thead>
         <tbody>${d.orders.map((o) => `<tr><td class="mono">${esc(o.code)}</td><td class="nowrap">${esc(fmtDate(o.created_at))}</td>
-          <td>${methodBadge(o.method)}</td><td>${statusBadge(o.status)}</td><td class="num">${fmtMoney(o.total)}</td></tr>`).join('')
+          <td>${methodBadge(o.method)}</td><td>${statusBadge(o.status, o)}</td><td class="num">${fmtMoney(o.total)}</td></tr>`).join('')
           || '<tr><td colspan="5" class="empty">Chưa có đơn hàng</td></tr>'}</tbody></table></div>`;
   } catch (e) { body.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }

@@ -16,7 +16,7 @@ let results = [];
 let currentIdx = -1; // món đang chọn trong hóa đơn (vừa thêm / đang sửa): phím + / − đổi số lượng món này
 
 function emptyDraft() {
-  return { items: [], manualPrice: false, method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
+  return { items: [], manualPrice: false, prepaid: 0, method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (d && Array.isArray(d.items)) return { ...emptyDraft(), ...d }; } catch { /* bỏ qua */ }
@@ -63,7 +63,8 @@ function defaultQrId() {
 
 function draftOrder() {
   const total = draft.items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
-  return { ...draft, total, qr: store.qr.find((q) => q.id === draft.qr_id) || null };
+  const paid_amount = draft.status === 'unpaid' ? Math.min(Number(draft.prepaid) || 0, total) : 0;
+  return { ...draft, total, paid_amount, qr: store.qr.find((q) => q.id === draft.qr_id) || null };
 }
 
 export function render(el) {
@@ -124,9 +125,15 @@ export function render(el) {
             <div class="qr-pick" id="qr-pick" role="radiogroup" aria-label="Mã QR chuyển khoản"></div>
           </div>
           <div class="small bold" style="margin:12px 0 6px">Trạng thái thanh toán</div>
-          <div class="status-pick" id="status-pick">
-            <button type="button" class="paid" data-s="paid">Đã thanh toán</button>
-            <button type="button" class="unpaid" data-s="unpaid">Chưa thanh toán</button>
+          <div class="status-row">
+            <div class="status-pick" id="status-pick">
+              <button type="button" class="paid" data-s="paid">Đã thanh toán</button>
+              <button type="button" class="unpaid" data-s="unpaid">Chưa thanh toán</button>
+            </div>
+            <label class="prepaid hidden" id="prepaid-box" title="Khách trả trước một phần, phần còn lại ghi nợ">
+              <input class="input" id="prepaid" placeholder="Khách trả trước" value="${draft.prepaid ? esc(new Intl.NumberFormat('vi-VN').format(draft.prepaid)) : ''}" autocomplete="off">
+              <span class="small muted" id="prepaid-due"></span>
+            </label>
           </div>
         </div>
       </div>
@@ -647,6 +654,15 @@ function bindPayment() {
     renderPayment();
     renderInvoiceBox();
   };
+  const pre = $('#prepaid', root);
+  moneyInput(pre);
+  pre.addEventListener('input', () => {
+    const n = parseNum(pre.value);
+    draft.prepaid = Number.isNaN(n) || n < 0 ? 0 : n;
+    saveDraft();
+    renderPrepaidDue();
+    refreshInvoiceHeader();
+  });
   $('#qr-pick', root).onclick = (e) => {
     const b = e.target.closest('[data-q]');
     if (!b) return;
@@ -660,6 +676,8 @@ function bindPayment() {
 function renderPayment() {
   $$('#method-pick [data-m]', root).forEach((b) => b.classList.toggle('active', b.dataset.m === draft.method));
   $$('#status-pick [data-s]', root).forEach((b) => b.classList.toggle('active', b.dataset.s === draft.status));
+  $('#prepaid-box', root).classList.toggle('hidden', draft.status !== 'unpaid');
+  renderPrepaidDue();
   const qrSec = $('#qr-section', root);
   qrSec.classList.toggle('hidden', draft.method !== 'transfer');
   $('#qr-pick', root).innerHTML = store.qr.length
@@ -673,6 +691,14 @@ function renderPayment() {
     }).join('')
     : '<div class="small muted">Chưa có mã QR nào. <a href="#/settings">Thêm mã QR trong Cài đặt</a>.</div>';
   $('#cust-hint', root).textContent = draft.method === 'debt' ? 'Bắt buộc nhập tên khách cho đơn công nợ' : '';
+}
+
+function renderPrepaidDue() {
+  const el = $('#prepaid-due', root);
+  if (!el) return;
+  const o = draftOrder();
+  const pre = Number(draft.prepaid) || 0;
+  el.textContent = draft.status === 'unpaid' && pre > 0 ? (pre >= o.total && o.total > 0 ? 'Trả đủ: sẽ lưu là Đã thanh toán' : `Còn nợ ${fmtMoney(o.total - pre)}`) : '';
 }
 
 // ---------- lưu đơn ----------
@@ -690,12 +716,14 @@ async function submit(print) {
   const zero = draft.items.filter((it) => !(Number(it.price) > 0));
   if (zero.length && !(await confirmBox(`Có ${zero.length} sản phẩm giá 0 ₫ (${zero.map((z) => z.name).join(', ')}). Vẫn lưu?`))) return;
   if (draft.method === 'transfer' && !draft.qr_id && store.qr.length) draft.qr_id = defaultQrId();
+  const prepaid = draft.status === 'unpaid' ? Number(draft.prepaid) || 0 : 0;
+  if (prepaid > draftOrder().total) { toast('Số tiền khách trả trước lớn hơn tổng đơn', 'error'); $('#prepaid', root)?.focus(); return; }
 
   saving = true;
   try {
     const order = await api.post('/api/orders', {
       items: draft.items.map(({ product_id, name, unit, qty, price }) => ({ product_id, name, unit, qty, price })),
-      method: draft.method, status: draft.status, qr_id: draft.method === 'transfer' ? draft.qr_id : null,
+      method: draft.method, status: draft.status, paid_amount: prepaid, qr_id: draft.method === 'transfer' ? draft.qr_id : null,
       customer_id: draft.customer_id, customer_name: draft.customer_name, customer_phone: draft.customer_phone, customer_address: draft.customer_address, note: draft.note,
     });
     draft = emptyDraft();
