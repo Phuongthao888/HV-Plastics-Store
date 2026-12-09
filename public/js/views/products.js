@@ -374,6 +374,55 @@ async function openStock(p) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// Ảnh hưởng khi xóa cột đang giữ một vai trò nghiệp vụ.
+const ROLE_IMPACT = {
+  name: 'Màn Bán hàng mất tên sản phẩm để tìm và in hóa đơn; app sẽ tạm lấy cột chữ đầu tiên thay thế.',
+  price: 'Bán hàng không tự điền giá nữa, phải nhập tay đơn giá cho từng sản phẩm.',
+  stock: 'Ngừng theo dõi tồn kho: bán hàng không trừ kho, không còn cảnh báo sắp hết / hết hàng.',
+  sku: 'Không tìm được theo mã; nhập Excel kiểu “Gộp & cập nhật” sẽ so khớp theo Tên thay vì Mã.',
+  unit: 'Hóa đơn không còn in đơn vị tính (cái, bộ, kg…).',
+  category: 'Mất phân loại danh mục của sản phẩm.',
+};
+
+/** Hỏi lại trước khi xóa cột, kèm thống kê dữ liệu đang có trong cột và ảnh hưởng của vai trò. */
+function confirmDropColumn(c) {
+  const isNum = c.type === 'REAL';
+  const filled = store.products.filter((p) => p[c.col] !== null && p[c.col] !== undefined && p[c.col] !== '');
+  const counts = new Map();
+  for (const p of filled) { const k = String(p[c.col]); counts.set(k, (counts.get(k) || 0) + 1); }
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const fmt = (v) => esc(isNum ? (c.role === 'price' ? fmtMoney(v) : fmtNum(v)) : v);
+  const nums = isNum ? filled.map((p) => Number(p[c.col])).filter(Number.isFinite) : [];
+  const rows = [
+    ['Tên cột', `<b>${esc(c.label)}</b> <span class="mono small muted">${esc(c.col)}</span>`],
+    ['Kiểu dữ liệu', isNum ? 'Số' : 'Chữ'],
+    ['Vai trò', c.role ? `<span class="badge badge-warn">${esc(ROLE_LABELS[c.role] || c.role)}</span>` : '<span class="muted">Không có</span>'],
+    ['Đang hiện', c.visible ? 'Có' : 'Đang ẩn'],
+    ['Có dữ liệu', `<b>${fmtNum(filled.length)}</b> / ${fmtNum(store.products.length)} sản phẩm`],
+  ];
+  if (nums.length) rows.push(['Giá trị', `nhỏ nhất ${fmt(Math.min(...nums))} · lớn nhất ${fmt(Math.max(...nums))}`]);
+  const warn = c.role
+    ? `<div class="cf-warn"><b>Cột đang giữ vai trò “${esc(ROLE_LABELS[c.role] || c.role)}”.</b> ${esc(ROLE_IMPACT[c.role] || '')}</div>` : '';
+  const html = `${warn}<div class="cf-orders"><div class="cf-order">
+      <table class="cf-items"><tbody>${rows.map(([k, v]) => `<tr><td class="muted" style="width:32%">${k}</td><td>${v}</td></tr>`).join('')}</tbody></table>
+      ${top.length ? `<div class="small bold" style="margin:10px 0 4px">Dữ liệu sẽ mất${counts.size > top.length ? ` (${top.length}/${fmtNum(counts.size)} giá trị phổ biến nhất)` : ''}</div>
+      <table class="cf-items"><thead><tr><th>Giá trị</th><th class="num">Số sản phẩm</th></tr></thead>
+        <tbody>${top.map(([v, n]) => `<tr><td>${fmt(isNum ? Number(v) : v)}</td><td class="num">${fmtNum(n)}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="small muted" style="margin-top:8px">Cột đang trống, không có dữ liệu nào bị mất.</div>'}
+    </div></div>`;
+  const notes = [];
+  notes.push('Dữ liệu trong cột bị xóa vĩnh viễn, không khôi phục được; hóa đơn cũ không bị ảnh hưởng.');
+  if (filled.length) notes.push('Chỉ muốn giấu cột mà vẫn giữ dữ liệu: bỏ tick “Hiện” thay vì xóa.');
+  return confirmBox(`Xóa cột “${c.label}”${filled.length ? ` và dữ liệu của ${fmtNum(filled.length)} sản phẩm` : ''}?`, {
+    title: 'Xác nhận xóa cột',
+    okLabel: 'Xóa cột',
+    cancelLabel: 'Giữ lại cột',
+    danger: true,
+    html,
+    note: notes.join(' '),
+  });
+}
+
 function openColumns() {
   const body = document.createElement('div');
   const draw = () => {
@@ -415,7 +464,7 @@ function openColumns() {
     }
     if (e.target.closest('[data-drop]')) {
       const c = store.columns[i];
-      if (!(await confirmBox(`Xóa cột “${c.label}” và toàn bộ dữ liệu trong cột này?`, { okLabel: 'Xóa cột', danger: true }))) return;
+      if (!(await confirmDropColumn(c))) return;
       try { await api.del(`/api/columns/${c.col}`); await refresh(); toast('Đã xóa cột'); } catch (err) { toast(err.message, 'error'); }
     }
   });

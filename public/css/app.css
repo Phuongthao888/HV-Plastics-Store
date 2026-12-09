@@ -202,6 +202,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .table tr.clickable { cursor: pointer; }
 .confirm-list { margin: 10px 0 0; padding: 8px 12px 8px 28px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; max-height: 220px; overflow-y: auto; font-size: 13px; }
 .confirm-list li { margin: 2px 0; }
+.cf-warn { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); border: 1px solid currentColor; font-size: 13px; }
 .cf-orders { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 55vh; overflow-y: auto; }
 .cf-order { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
 .cf-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
