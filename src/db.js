@@ -3,6 +3,7 @@
 // được tạo thành một cột thật trong SQLite, metadata (nhãn, kiểu, vai trò) lưu ở `product_columns`.
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
+const path = require('node:path');
 
 const { DATA_DIR, DB_PATH } = require('./paths');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -15,7 +16,7 @@ const ROLES = ['sku', 'name', 'category', 'unit', 'price', 'stock'];
 const METHODS = ['cash', 'transfer', 'debt'];
 const STATUSES = ['paid', 'unpaid'];
 
-db.exec(`
+const SCHEMA = `
 CREATE TABLE IF NOT EXISTS products (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at TEXT,
@@ -112,7 +113,8 @@ CREATE TABLE IF NOT EXISTS customers (
   created_at TEXT,
   updated_at TEXT
 );
-`);
+`;
+db.exec(SCHEMA);
 
 const DEFAULT_SETTINGS = {
   store_name: 'HV PLASTICS',
@@ -1266,9 +1268,101 @@ function backupTo(file) {
   db.prepare('VACUUM INTO ?').run(file);
 }
 
-seedDefaultColumns();
-migrateCustomers();
-migratePayments();
+/** Toàn bộ bảng dữ liệu (để xuất Excel). Bảng sản phẩm dùng nhãn cột thay cho tên cột nội bộ. */
+function exportTables() {
+  const labels = new Map(getColumns().map((c) => [c.col, c.label]));
+  return db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid`).all().map(({ name }) => {
+    const columns = db.prepare(`PRAGMA table_info("${name}")`).all().map((c) => c.name);
+    const rows = db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all().map((r) => columns.map((c) => r[c]));
+    return { name, columns: name === 'products' ? columns.map((c) => labels.get(c) || c) : columns, rows };
+  });
+}
+
+// ---------- khôi phục từ bản sao lưu ----------
+const REQUIRED_TABLES = ['products', 'product_columns', 'orders', 'order_items', 'settings'];
+
+function countRows(conn, schema = 'main') {
+  const tables = conn.prepare(`SELECT name FROM ${schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all().map((t) => t.name);
+  const n = (t) => (tables.includes(t) ? Number(conn.prepare(`SELECT COUNT(*) AS n FROM ${schema}."${t}"`).get().n) : 0);
+  const last = tables.includes('orders') ? conn.prepare(`SELECT MAX(created_at) AS d FROM ${schema}.orders`).get().d : null;
+  return {
+    tables, last_order_at: last || null,
+    counts: { products: n('products'), orders: n('orders'), customers: n('customers'), payments: n('order_payments'), receipts: n('stock_receipts'), qr: n('bank_qr') },
+  };
+}
+
+/** Kiểm tra file .db tải lên: đúng SQLite, nguyên vẹn, có các bảng của ứng dụng. Trả về tóm tắt để xác nhận. */
+function inspectBackup(file) {
+  let src;
+  try {
+    src = new DatabaseSync(file, { readOnly: true });
+    const check = src.prepare('PRAGMA quick_check').get();
+    if (Object.values(check)[0] !== 'ok') throw new Error('hỏng');
+    const info = countRows(src);
+    const missing = REQUIRED_TABLES.filter((t) => !info.tables.includes(t));
+    if (missing.length) throw httpError(400, `File không phải bản sao lưu của ứng dụng (thiếu bảng ${missing.join(', ')})`);
+    const store = info.tables.includes('settings') ? src.prepare(`SELECT value FROM settings WHERE key = 'store_name'`).get()?.value : null;
+    return { ...info, store_name: store || null };
+  } catch (e) {
+    if (e.status) throw e;
+    throw httpError(400, 'File không phải cơ sở dữ liệu SQLite hợp lệ hoặc đã bị hỏng');
+  } finally {
+    try { src?.close(); } catch { /* bỏ qua */ }
+  }
+}
+
+/** Dữ liệu hiện tại, để so sánh với bản sắp khôi phục. */
+function currentSummary() {
+  const info = countRows(db);
+  return { ...info, store_name: getSettings().store_name };
+}
+
+/**
+ * Thay toàn bộ dữ liệu bằng bản sao lưu (ngay trên kết nối đang mở, trong một giao dịch).
+ * Trước đó lưu một bản an toàn của dữ liệu hiện tại vào thư mục dữ liệu. Trả về tên file bản an toàn.
+ */
+function restoreFrom(file) {
+  inspectBackup(file);
+  const stamp = now().replace(/[: ]/g, '-');
+  const safety = path.join(DATA_DIR, `store.before-restore-${stamp}.db`);
+  backupTo(safety);
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.prepare(`ATTACH DATABASE ? AS src`).run(file);
+  try {
+    transaction(() => {
+      const mine = db.prepare(`SELECT type, name FROM main.sqlite_master WHERE type IN ('view','trigger','table') AND name NOT LIKE 'sqlite_%'`).all();
+      for (const o of mine.filter((x) => x.type !== 'table')) db.exec(`DROP ${o.type.toUpperCase()} IF EXISTS main."${o.name}"`);
+      for (const o of mine.filter((x) => x.type === 'table')) db.exec(`DROP TABLE IF EXISTS main."${o.name}"`);
+      const theirs = db.prepare(`SELECT type, name, sql FROM src.sqlite_master
+        WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, rowid`).all();
+      for (const t of theirs.filter((x) => x.type === 'table')) {
+        db.exec(t.sql);
+        db.exec(`INSERT INTO main."${t.name}" SELECT * FROM src."${t.name}"`);
+      }
+      for (const o of theirs.filter((x) => x.type !== 'table')) db.exec(o.sql);
+      const hasSeq = (schema) => db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE name = 'sqlite_sequence'`).get();
+      if (hasSeq('main') && hasSeq('src')) {
+        db.exec('DELETE FROM main.sqlite_sequence');
+        db.exec('INSERT INTO main.sqlite_sequence (name, seq) SELECT name, seq FROM src.sqlite_sequence');
+      }
+    });
+  } finally {
+    db.exec('DETACH DATABASE src');
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  // Bản sao lưu cũ có thể thiếu bảng/cột mới: chạy lại khởi tạo và các bước nâng cấp.
+  migrate();
+  return { safety: path.basename(safety), ...currentSummary() };
+}
+
+function migrate() {
+  db.exec(SCHEMA);
+  seedDefaultColumns();
+  migrateCustomers();
+  migratePayments();
+}
+
+migrate();
 
 module.exports = {
   conn: db, DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
@@ -1281,4 +1375,5 @@ module.exports = {
   createOrder, getOrder, updateOrder, bulkStatus, restoreStatus, deleteOrder, restoreOrder, markPrinted, listOrders, orderCounts,
   listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer, restoreCustomer,
   stats, report, closing, getSettings, saveSettings, backupTo,
+  exportTables, inspectBackup, currentSummary, restoreFrom,
 };

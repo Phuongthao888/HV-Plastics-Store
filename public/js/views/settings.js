@@ -1,5 +1,5 @@
 // Cài đặt: thông tin cửa hàng in trên hóa đơn, cấu hình in, quản lý mã QR ngân hàng, sao lưu dữ liệu.
-import { $, esc, toast, modal, confirmBox } from '../utils.js';
+import { $, esc, toast, modal, confirmBox, download, fmtDate } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
@@ -60,7 +60,14 @@ export function render(el) {
         <div class="card">
           <div class="card-title">Dữ liệu</div>
           <div id="sync-box"></div>
-          <div class="row"><a class="btn" href="/api/backup" download>Tải bản sao lưu (.db)</a></div>
+          <div class="small bold" style="margin:4px 0 6px">Sao lưu và khôi phục</div>
+          <div class="row" style="flex-wrap:wrap">
+            <a class="btn" href="/api/backup" download><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Tải bản sao lưu (.db)</a>
+            <button class="btn" type="button" id="bk-excel"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13l4 5M12 13l-4 5"/></svg>Xuất Excel toàn bộ</button>
+            <button class="btn" type="button" id="bk-restore"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>Khôi phục từ bản sao lưu…</button>
+            <input type="file" id="bk-file" accept=".db,.sqlite,.sqlite3" hidden>
+          </div>
+          <div class="small muted" style="margin-top:6px">File .db dùng để khôi phục; file Excel để xem hoặc lưu trữ, không dùng để khôi phục.</div>
         </div>
       </div>
       <div class="card" style="position:sticky;top:16px">
@@ -85,9 +92,17 @@ export function render(el) {
   });
   preview();
   $('#qr-add', el).onclick = () => openQr(null);
+  $('#bk-excel', el).onclick = exportAll;
+  $('#bk-restore', el).onclick = () => $('#bk-file', el).click();
+  $('#bk-file', el).onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreBackup(f); };
   renderQr();
   renderTheme();
   renderSync(store.sync);
+  const restored = sessionStorage.getItem('hv-restored');
+  if (restored) {
+    sessionStorage.removeItem('hv-restored');
+    toast(`Đã khôi phục dữ liệu. Bản dữ liệu cũ được lưu ở ${restored}`, 'success');
+  }
   if (store.sync?.enabled) api.get('/api/sync').then(renderSync).catch(() => {});
 }
 
@@ -118,6 +133,75 @@ function renderTheme() {
     setMode(b.dataset.mode);
     renderTheme();
   };
+}
+
+// ---------- sao lưu / khôi phục ----------
+const TABLE_NAMES = {
+  products: 'Sản phẩm', product_columns: 'Cột sản phẩm', stock_moves: 'Xuất nhập kho', orders: 'Đơn hàng', order_items: 'Chi tiết đơn',
+  order_payments: 'Lần thu tiền', customers: 'Khách hàng', bank_qr: 'Mã QR', settings: 'Cài đặt',
+  stock_receipts: 'Phiếu nhập', stock_receipt_items: 'Chi tiết phiếu nhập',
+};
+
+async function exportAll() {
+  if (!window.XLSX) return toast('Thư viện Excel chưa tải xong', 'error');
+  try {
+    const tables = await api.get('/api/backup/tables');
+    const wb = XLSX.utils.book_new();
+    const used = new Set();
+    for (const t of tables) {
+      let name = (TABLE_NAMES[t.name] || t.name).slice(0, 31);
+      while (used.has(name)) name = name.slice(0, 28) + '_' + used.size;
+      used.add(name);
+      const rows = t.rows.map((r) => r.map((v) => (typeof v === 'string' && v.length > 32000 ? '(dữ liệu ảnh, bỏ qua)' : v)));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([t.columns, ...rows]), name);
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    download(`hv-store-du-lieu-${stamp}.xlsx`, new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })]));
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function restoreBackup(file) {
+  let info;
+  toast('Đang kiểm tra file sao lưu…');
+  try {
+    const res = await fetch('/api/restore/upload?name=' + encodeURIComponent(file.name), {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+    });
+    info = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(info.error || `Lỗi máy chủ (${res.status})`);
+  } catch (e) { return toast(e.message, 'error'); }
+  const { backup: b, current: c } = info;
+  const n = (v) => new Intl.NumberFormat('vi-VN').format(v || 0);
+  const line = (label, cur, bak) => `<tr><td>${label}</td><td class="num">${cur}</td><td class="num${cur !== bak ? ' bold' : ''}">${bak}</td></tr>`;
+  const html = `<table class="cf-items" style="margin-top:10px">
+      <thead><tr><th></th><th class="num">Hiện tại</th><th class="num">Bản sao lưu</th></tr></thead>
+      <tbody>
+        ${line('Sản phẩm', n(c.counts.products), n(b.counts.products))}
+        ${line('Đơn hàng', n(c.counts.orders), n(b.counts.orders))}
+        ${line('Khách hàng', n(c.counts.customers), n(b.counts.customers))}
+        ${line('Lần thu tiền', n(c.counts.payments), n(b.counts.payments))}
+        ${line('Phiếu nhập', n(c.counts.receipts), n(b.counts.receipts))}
+        ${line('Mã QR', n(c.counts.qr), n(b.counts.qr))}
+        ${line('Đơn gần nhất', c.last_order_at ? esc(fmtDate(c.last_order_at)) : '—', b.last_order_at ? esc(fmtDate(b.last_order_at)) : '—')}
+      </tbody></table>`;
+  const ok = await confirmBox(`Thay toàn bộ dữ liệu hiện tại bằng bản sao lưu "${info.name || file.name}" (${(info.size / 1024).toFixed(0)} KB)?`, {
+    title: 'Khôi phục dữ liệu',
+    okLabel: 'Khôi phục',
+    danger: true,
+    html,
+    details: [
+      'Mọi đơn hàng, sản phẩm, khách hàng, cài đặt hiện tại sẽ bị thay bằng nội dung của bản sao lưu.',
+      'Dữ liệu hiện tại được tự động lưu thành một file an toàn trong thư mục dữ liệu trên máy chủ.',
+      ...(store.sync?.enabled ? ['Google Sheet sẽ được ghi đè theo dữ liệu vừa khôi phục.'] : []),
+    ],
+    note: 'Các máy khác đang mở ứng dụng cần tải lại trang sau khi khôi phục.',
+  });
+  if (!ok) { api.del('/api/restore/' + info.token).catch(() => {}); return; }
+  try {
+    const r = await api.post('/api/restore/' + info.token);
+    sessionStorage.setItem('hv-restored', r.safety);
+    location.reload();
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 function renderSync(sync) {

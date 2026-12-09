@@ -25,27 +25,31 @@ const MIME = {
 
 // ---------- router tối giản ----------
 const routes = [];
-function route(method, pattern, handler) {
+/** opts.raw: nhận thân yêu cầu dạng nhị phân (Buffer) thay cho JSON, giới hạn opts.max byte. */
+function route(method, pattern, handler, opts = {}) {
   const keys = [];
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-  routes.push({ method, re, keys, handler });
+  routes.push({ method, re, keys, handler, ...opts });
 }
 
-function readBody(req) {
+function readRaw(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(db.httpError(413, 'Dữ liệu gửi lên quá lớn')); req.destroy(); return; }
+      if (size > max) { reject(db.httpError(413, 'Dữ liệu gửi lên quá lớn')); req.destroy(); return; }
       chunks.push(c);
     });
-    req.on('end', () => {
-      if (!chunks.length) return resolve({});
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(db.httpError(400, 'JSON không hợp lệ')); }
-    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
+}
+
+async function readBody(req) {
+  const buf = await readRaw(req);
+  if (!buf.length) return {};
+  try { return JSON.parse(buf.toString('utf8')); } catch { throw db.httpError(400, 'JSON không hợp lệ'); }
 }
 
 function send(res, status, data) {
@@ -84,6 +88,10 @@ route('POST', '/api/undo/:token', ({ params }) => {
   const result = u.fn();
   return { ok: true, label: u.label, result };
 });
+function clearUndos() {
+  for (const u of undos.values()) clearTimeout(u.timer);
+  undos.clear();
+}
 
 // ---------- đăng nhập ----------
 route('POST', '/api/login', ({ req, res, body }) => auth.login(req, res, body));
@@ -208,8 +216,40 @@ route('GET', '/api/backup', ({ res }) => {
   fs.createReadStream(file).on('close', () => fs.unlink(file, () => {})).pipe(res);
 });
 
+route('GET', '/api/backup/tables', () => db.exportTables());
+
+// Khôi phục hai bước: tải file lên để kiểm tra và xem tóm tắt, rồi xác nhận mới thay dữ liệu.
+const RESTORE_TTL = 10 * 60 * 1000;
+const uploads = new Map();
+function dropUpload(token) {
+  const u = uploads.get(token);
+  if (!u) return;
+  clearTimeout(u.timer);
+  uploads.delete(token);
+  fs.rm(u.file, { force: true }, () => {});
+}
+route('POST', '/api/restore/upload', ({ body, query }) => {
+  if (!body.length) throw db.httpError(400, 'Chưa chọn file sao lưu');
+  const token = crypto.randomUUID();
+  const file = path.join(os.tmpdir(), `hv-store-restore-${token}.db`);
+  fs.writeFileSync(file, body);
+  let backup;
+  try { backup = db.inspectBackup(file); } catch (e) { fs.rmSync(file, { force: true }); throw e; }
+  uploads.set(token, { file, timer: setTimeout(() => dropUpload(token), RESTORE_TTL).unref() });
+  return { token, name: String(query.name || '').slice(0, 200), size: body.length, backup, current: db.currentSummary() };
+}, { raw: true, max: 200 * 1024 * 1024 });
+route('DELETE', '/api/restore/:token', ({ params }) => { dropUpload(params.token); return { ok: true }; });
+route('POST', '/api/restore/:token', ({ params }) => {
+  const u = uploads.get(params.token);
+  if (!u) throw db.httpError(410, 'File tải lên đã hết hạn, vui lòng chọn lại');
+  const result = db.restoreFrom(u.file);
+  dropUpload(params.token);
+  clearUndos();
+  return result;
+});
+
 // Các API ghi nhưng không đổi dữ liệu, không cần đồng bộ lên Google Sheet.
-const NO_SYNC = new Set(['/api/login', '/api/logout', '/api/sync', '/api/products/usage']);
+const NO_SYNC = new Set(['/api/login', '/api/logout', '/api/sync', '/api/products/usage', '/api/restore/upload']);
 
 // ---------- máy chủ ----------
 const server = http.createServer(async (req, res) => {
@@ -231,7 +271,7 @@ const server = http.createServer(async (req, res) => {
       if (!r) return send(res, 404, { error: 'API không tồn tại' });
       const m = pathname.match(r.re);
       const params = Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]]));
-      const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : {};
+      const body = r.raw ? await readRaw(req, r.max) : req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : {};
       const result = await r.handler({ req, res, params, body, query: Object.fromEntries(url.searchParams) });
       if (!res.headersSent) send(res, 200, result ?? { ok: true });
       if (req.method !== 'GET' && !NO_SYNC.has(pathname)) sheets.schedule();
