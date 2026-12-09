@@ -7,9 +7,10 @@ import * as order from './views/order.js';
 import * as payments from './views/payments.js';
 import * as products from './views/products.js';
 import * as customers from './views/customers.js';
+import * as debts from './views/debts.js';
 import * as settings from './views/settings.js';
 
-const VIEWS = { dashboard, order, payments, customers, products, settings };
+const VIEWS = { dashboard, order, payments, debts, customers, products, settings };
 const view = $('#view');
 let current = null;
 

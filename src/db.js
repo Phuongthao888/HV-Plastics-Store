@@ -722,6 +722,73 @@ function deletePayment(orderId, paymentId) {
   return { order: getOrder(o.id), snap };
 }
 
+// ---------- công nợ ----------
+/** Tổng hợp công nợ: từng khách còn nợ + nhóm đơn chưa thanh toán không gắn khách. */
+function debtSummary() {
+  const customers = db.prepare(`SELECT c.id, c.name, c.phone, c.address, COUNT(o.id) AS unpaid_count,
+      COALESCE(SUM(o.total - o.paid_amount), 0) AS debt, COALESCE(SUM(o.paid_amount), 0) AS paid,
+      MIN(o.created_at) AS oldest, MAX(o.created_at) AS newest
+    FROM customers c JOIN orders o ON o.customer_id = c.id AND o.status = 'unpaid'
+    GROUP BY c.id HAVING debt > 0 ORDER BY debt DESC`).all();
+  const orphan = db.prepare(`SELECT COUNT(*) AS unpaid_count, COALESCE(SUM(total - paid_amount), 0) AS debt,
+      COALESCE(SUM(paid_amount), 0) AS paid, MIN(created_at) AS oldest, MAX(created_at) AS newest
+    FROM orders WHERE status = 'unpaid' AND (customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers))`).get();
+  return { customers, orphan: orphan.unpaid_count ? orphan : null, today: now().slice(0, 10) };
+}
+
+/** Đơn chưa thanh toán của một khách (customerId = 'none': đơn không gắn khách), cũ nhất trước. */
+function debtOrders(customerId) {
+  const none = customerId === 'none' || customerId === '' || customerId === undefined || customerId === null;
+  const where = none ? '(o.customer_id IS NULL OR o.customer_id NOT IN (SELECT id FROM customers))' : 'o.customer_id = ?';
+  const rows = db.prepare(`SELECT o.*, (SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.id) AS item_count,
+      (SELECT group_concat(name, ', ') FROM (SELECT name FROM order_items i WHERE i.order_id = o.id ORDER BY position LIMIT 4)) AS item_names
+    FROM orders o WHERE o.status = 'unpaid' AND ${where} ORDER BY o.created_at, o.id`).all(...(none ? [] : [Number(customerId)]));
+  for (const o of rows) {
+    o.items = db.prepare('SELECT name, unit, qty, price, amount FROM order_items WHERE order_id = ? ORDER BY position, id').all(o.id);
+    o.payments = orderPayments(o.id);
+  }
+  return rows;
+}
+
+/** Chia số tiền thu cho các đơn theo thứ tự cũ nhất trước. Dùng chung cho xem trước (trình duyệt) và khi ghi. */
+function allocate(orders, amount) {
+  let left = amount;
+  return orders.map((o) => {
+    const due = Math.round(o.total - (o.paid_amount || 0));
+    const pay = Math.max(0, Math.min(due, left));
+    left -= pay;
+    return { id: o.id, code: o.code, due, pay, after: due - pay };
+  });
+}
+
+/** Thu nợ nhiều đơn một lần. Trả về { allocations, snaps } (snaps để hoàn tác). */
+function collectDebt({ order_ids: ids, amount, method, note } = {}) {
+  const list = (Array.isArray(ids) ? ids : []).map(Number).filter(Number.isFinite);
+  if (!list.length) throw httpError(400, 'Chưa chọn đơn nào để thu nợ');
+  const orders = db.prepare(`SELECT * FROM orders WHERE status = 'unpaid' AND id IN (SELECT value FROM json_each(?))
+    ORDER BY created_at, id`).all(JSON.stringify(list));
+  if (!orders.length) throw httpError(400, 'Các đơn đã chọn đều đã thanh toán');
+  const totalDue = orders.reduce((s, o) => s + Math.round(o.total - (o.paid_amount || 0)), 0);
+  const n = Math.round(parseNumber(amount));
+  if (!(n > 0)) throw httpError(400, 'Số tiền thu không hợp lệ');
+  if (n > totalDue) throw httpError(400, `Số tiền thu lớn hơn tổng nợ của các đơn đã chọn (${totalDue.toLocaleString('vi-VN')} ₫)`);
+  const snaps = orders.map(paymentSnapshot);
+  const allocations = allocate(orders, n);
+  transaction(() => {
+    const t = now();
+    for (const a of allocations) {
+      if (a.pay <= 0) continue;
+      insertPayment(a.id, a.pay, method, note ? String(note).trim() : 'Thu nợ', t);
+      syncPaid(a.id, t);
+    }
+  });
+  return { allocations, snaps };
+}
+
+function restoreDebt(snaps) {
+  transaction(() => { for (const s of snaps) restorePayments(s); });
+}
+
 function restoreOrderPayments(snap) {
   transaction(() => restorePayments(snap));
   return getOrder(snap.id);
@@ -1013,6 +1080,7 @@ module.exports = {
   listProducts, getProduct, createProduct, updateProduct, deleteProducts, productUsage, adjustStock, stockMoves, importProducts,
   listQr, getQr, saveQr, deleteQr,
   PAY_METHODS, addPayment, deletePayment, restoreOrderPayments, paymentSnapshot,
+  debtSummary, debtOrders, collectDebt, restoreDebt,
   createOrder, getOrder, updateOrder, bulkStatus, restoreStatus, deleteOrder, restoreOrder, markPrinted, listOrders, orderCounts,
   listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer, restoreCustomer,
   stats, getSettings, saveSettings, backupTo,

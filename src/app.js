@@ -168,6 +168,13 @@ route('DELETE', '/api/customers/:id', ({ params }) => {
   return { ok: true, undo: offerUndo('Xóa khách hàng', () => db.restoreCustomer(snap)) };
 });
 
+route('GET', '/api/debts', () => db.debtSummary());
+route('GET', '/api/debts/orders', ({ query }) => db.debtOrders(query.customer_id));
+route('POST', '/api/debts/collect', ({ body }) => {
+  const { allocations, snaps } = db.collectDebt(body);
+  return { allocations, undo: offerUndo('Thu nợ', () => db.restoreDebt(snaps)) };
+});
+
 route('GET', '/api/stats', ({ query }) => db.stats(query));
 
 route('GET', '/api/qr', () => db.listQr());
