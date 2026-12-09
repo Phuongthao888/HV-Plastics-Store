@@ -45,3 +45,13 @@
 .invoice .inv-custom { color: #1d4ed8; font-size: .85em; }
 .invoice .inv-locked { display: inline-block; padding: 1px 3px; font-variant-numeric: tabular-nums; cursor: not-allowed; }
 .invoice .inv-empty { text-align: center; color: #888; padding: 18px 0; }
+
+/* Bảng kê công nợ (A4) */
+.invoice.statement { width: 180mm; max-width: 100%; font-size: 13px; padding: 20px 22px; }
+.statement .st-cust { margin: 12px 0 8px; }
+.statement .st-table th, .statement .st-table td { padding: 5px 4px; }
+.statement .st-table tr.st-items td { font-size: .88em; color: #444; padding-top: 0; }
+.statement .st-table tbody tr:has(+ tr.st-items) td { border-bottom: 0; }
+.statement .st-table tfoot td { font-weight: 700; border-top: 1px solid #000; padding-top: 6px; }
+.statement .st-qr { display: flex; gap: 16px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px dashed #000; }
+.statement .st-qr img { width: 120px; height: 120px; object-fit: contain; }

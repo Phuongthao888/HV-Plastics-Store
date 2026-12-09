@@ -31,6 +31,11 @@ export async function printOrder(order) {
 }
 
 function printHtml(html, paper = '80mm') {
+  return printDocument(html, { size: PAGE_SIZE[paper] || PAGE_SIZE['80mm'], margin: paper === 'A5' ? '10mm' : '2mm' });
+}
+
+/** In một đoạn HTML (dùng invoice.css) qua hộp thoại in, trong iframe ẩn. size/margin: giá trị @page. */
+export function printDocument(html, { size = 'A4', margin = '12mm', title = 'Hóa đơn' } = {}) {
   return new Promise((resolve) => {
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
@@ -38,9 +43,9 @@ function printHtml(html, paper = '80mm') {
     document.body.appendChild(frame);
     const doc = frame.contentDocument;
     doc.open();
-    doc.write(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Hóa đơn</title>
+    doc.write(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${title.replace(/</g, '&lt;')}</title>
       <link rel="stylesheet" href="/css/invoice.css">
-      <style>@page { size: ${PAGE_SIZE[paper] || PAGE_SIZE['80mm']}; margin: ${paper === 'A5' ? '10mm' : '2mm'}; }
+      <style>@page { size: ${size}; margin: ${margin}; }
       html, body { margin: 0; background: #fff; } .invoice { box-shadow: none; }</style>
       </head><body>${html}</body></html>`);
     doc.close();

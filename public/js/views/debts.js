@@ -3,6 +3,7 @@ import { $, $$, esc, fmtMoney, fmtDate, toast, undoToast, modal, debounce, downl
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { openOrder } from './payments.js';
+import { openStatement } from '../statement.js';
 
 let root = null;
 let data = { customers: [], orphan: null, today: '' };
@@ -159,6 +160,7 @@ function renderPanel() {
     }).join('')}</div>
     <div class="debt-foot">
       <div class="grow"><div class="small muted">Đã chọn ${sel.length}/${orders.length} đơn</div><div class="bold">${fmtMoney(selDue)}</div></div>
+      <button class="btn" type="button" data-statement ${sel.length ? '' : 'disabled'} title="In A4, tải ảnh hoặc sao chép ảnh bảng kê các đơn đã chọn để gửi khách">Bảng kê</button>
       <button class="btn btn-primary" type="button" data-collect ${sel.length ? '' : 'disabled'}>Thu nợ</button>
     </div>`;
   panel.onchange = (e) => {
@@ -173,6 +175,7 @@ function renderPanel() {
     const v = e.target.closest('[data-view]');
     if (v) { e.preventDefault(); openOrder(Number(v.closest('[data-id]').dataset.id), load); return; }
     if (e.target.closest('[data-collect]')) collectDialog();
+    if (e.target.closest('[data-statement]')) openStatement(d.key === 'none' ? { name: 'Khách lẻ' } : d, orders.filter((o) => picked.has(o.id)));
   };
 }
 

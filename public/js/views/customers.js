@@ -2,6 +2,7 @@
 import { $, esc, fmtMoney, fmtDate, toast, undoToast, modal, confirmBox, debounce, statusBadge, methodBadge } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
+import { openStatement } from '../statement.js';
 
 let root = null;
 let q = '';
@@ -153,7 +154,17 @@ async function remove(c) {
 async function openDetail(c) {
   const body = document.createElement('div');
   body.innerHTML = '<div class="muted">Đang tải…</div>';
-  modal({ title: c.name, body, wide: true, actions: [{ label: 'Sửa thông tin', onClick: () => { setTimeout(() => openEdit(c), 0); } }, { label: 'Đóng', cls: 'btn-primary' }] });
+  const actions = [{ label: 'Sửa thông tin', onClick: () => { setTimeout(() => openEdit(c), 0); } }];
+  if (c.debt > 0) {
+    actions.push({
+      label: 'Bảng kê công nợ', onClick: async () => {
+        openStatement(c, await api.get(`/api/debts/orders?customer_id=${c.id}`));
+        return false;
+      },
+    });
+  }
+  actions.push({ label: 'Đóng', cls: 'btn-primary' });
+  modal({ title: c.name, body, wide: true, actions });
   try {
     const d = await api.get(`/api/customers/${c.id}`);
     body.innerHTML = `
