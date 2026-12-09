@@ -1,6 +1,7 @@
 // Báo cáo theo khoảng ngày: doanh thu, tiền thu, sản phẩm bán chạy, khách mua nhiều, xuất Excel.
 import { $, $$, esc, fmtMoney, fmtMoneyShort, fmtNum, fmtDate, today, toast, download, METHODS } from '../utils.js';
 import { api } from '../api.js';
+import { openClosing } from '../closing.js';
 
 let root = null;
 let data = null;
@@ -29,7 +30,8 @@ export function render(el) {
   el.innerHTML = `
     <div class="page-head">
       <div><h1 class="page-title">Báo cáo</h1><div class="page-sub" id="rp-sub"></div></div>
-      <button class="btn" id="rp-export"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Xuất Excel</button>
+      <div class="row"><button class="btn" id="rp-closing"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>Chốt ngày</button>
+      <button class="btn" id="rp-export"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Xuất Excel</button></div>
     </div>
     <div class="card" style="margin-bottom:12px"><div class="row" style="flex-wrap:wrap">
       <div class="seg" id="rp-presets">${Object.entries(PRESETS).map(([k, v]) => `<button data-p="${k}">${v.label}</button>`).join('')}</div>
@@ -54,6 +56,7 @@ export function render(el) {
   $('#rp-to', el).onchange = (e) => { if (e.target.value) { state.to = e.target.value; state.preset = ''; load(); } };
   $('#rp-toggle', el).onclick = () => { state.showTable = !state.showTable; renderChart(); };
   $('#rp-export', el).onclick = exportExcel;
+  $('#rp-closing', el).onclick = () => openClosing(state.to && state.to < today() ? state.to : today());
   el.addEventListener('click', (e) => {
     const m = e.target.closest('[data-more]');
     if (!m) return;

@@ -55,3 +55,8 @@
 .statement .st-table tfoot td { font-weight: 700; border-top: 1px solid #000; padding-top: 6px; }
 .statement .st-qr { display: flex; gap: 16px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px dashed #000; }
 .statement .st-qr img { width: 120px; height: 120px; object-fit: contain; }
+
+/* ---------- phiếu chốt ngày ---------- */
+.closing-slip .cl-head { font-weight: 700; margin-bottom: 2px; }
+.closing-slip .bold { font-weight: 700; }
+.closing-sign { display: flex; justify-content: space-around; text-align: center; font-weight: 600; padding: 4px 0 48px; }
