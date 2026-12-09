@@ -107,15 +107,46 @@ function openEdit(c) {
 }
 
 async function remove(c) {
-  const msg = c.order_count
-    ? `Xóa khách “${c.name}”? ${c.order_count} đơn hàng cũ vẫn giữ nguyên tên khách trên hóa đơn.`
-    : `Xóa khách “${c.name}”?`;
-  if (!(await confirmBox(msg, { okLabel: 'Xóa', danger: true }))) return;
+  let d;
+  try { d = await api.get(`/api/customers/${c.id}`); } catch (e) { return toast(e.message, 'error'); }
+  const info = [
+    d.phone && `<div><span class="muted">SĐT:</span> <b>${esc(d.phone)}</b></div>`,
+    d.address && `<div><span class="muted">Địa chỉ:</span> ${esc(d.address)}</div>`,
+    d.note && `<div><span class="muted">Ghi chú:</span> ${esc(d.note)}</div>`,
+    `<div><span class="muted">Thêm lúc:</span> ${esc(fmtDate(d.created_at) || '—')}</div>`,
+  ].filter(Boolean).join('');
+  const html = `<div class="cf-orders"><div class="cf-order">
+      <div class="cf-head"><b>${esc(d.name)}</b>${d.debt > 0 ? `<span class="cf-change"><span class="badge badge-warn">Còn nợ ${fmtMoney(d.debt)}</span></span>` : ''}</div>
+      <div class="small" style="margin:6px 0 8px">${info}</div>
+      <div class="row small" style="gap:16px;margin-bottom:8px">
+        <span><span class="muted">Số đơn:</span> <b>${d.order_count}</b></span>
+        <span><span class="muted">Tổng mua:</span> <b>${fmtMoney(d.total_spent)}</b></span>
+        <span><span class="muted">Mua gần nhất:</span> <b>${d.last_order ? esc(fmtDate(d.last_order, false)) : '—'}</b></span>
+      </div>
+      ${d.orders.length ? `<table class="cf-items">
+        <thead><tr><th>Mã đơn</th><th>Ngày</th><th>Thanh toán</th><th>Trạng thái</th><th class="num">Tổng tiền</th></tr></thead>
+        <tbody>${d.orders.map((o) => `<tr><td class="mono">${esc(o.code)}</td><td class="nowrap">${esc(fmtDate(o.created_at))}</td>
+          <td>${methodBadge(o.method)}</td><td>${statusBadge(o.status)}</td><td class="num">${fmtMoney(o.total)}</td></tr>`).join('')}</tbody>
+      </table>` : '<div class="small muted">Chưa có đơn hàng nào.</div>'}
+    </div></div>`;
+  const notes = ['Chỉ xóa khỏi danh sách khách hàng.'];
+  if (d.order_count) notes.push(`${d.order_count} đơn hàng vẫn được giữ nguyên, hóa đơn vẫn in tên khách, nhưng không còn gắn với khách này.`);
+  if (d.debt > 0) notes.push(`Khoản nợ ${fmtMoney(d.debt)} vẫn nằm trong danh sách Công nợ ở màn Thanh toán.`);
+  const ok = await confirmBox(`Xóa khách hàng “${d.name}”?`, {
+    title: 'Xác nhận xóa khách hàng',
+    okLabel: 'Xóa khách hàng',
+    cancelLabel: 'Giữ lại khách',
+    danger: true,
+    html,
+    note: notes.join(' '),
+    wide: d.orders.length > 0,
+  });
+  if (!ok) return;
   try {
     await api.del(`/api/customers/${c.id}`);
     await store.reloadCustomers();
     renderTable();
-    toast('Đã xóa khách hàng');
+    toast(`Đã xóa khách hàng “${d.name}”`);
   } catch (e) { toast(e.message, 'error'); }
 }
 
