@@ -1,5 +1,5 @@
 // Màn hình bán hàng: tìm sản phẩm không dấu, nhập tay, sửa giá, chọn phương thức thanh toán, lưu & in hóa đơn.
-import { $, $$, esc, fmtMoney, fmtNum, parseNum, toast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
+import { $, $$, esc, fmtMoney, fmtNum, parseNum, norm, toast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
@@ -44,69 +44,59 @@ export function render(el) {
   }
 
   el.innerHTML = `
-    <div class="page-head">
-      <div><h1 class="page-title">Bán hàng</h1><div class="page-sub">Tìm sản phẩm (gõ không dấu cũng được), chọn hoặc nhập tay, sửa giá trực tiếp trên hóa đơn</div></div>
-      <div class="row small muted kbd-hint"><span class="kbd">F2</span> tìm sản phẩm <span class="kbd">F9</span> lưu &amp; in</div>
-    </div>
     <div class="pos">
       <div class="stack pos-main">
         <div class="card">
           <div class="search-box">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-            <input class="input" id="pos-search" placeholder="Gõ tên, mã sản phẩm… (vd: “ong nhua 21”)" autocomplete="off" spellcheck="false">
+            <input class="input" id="pos-search" placeholder="Tìm tên, mã sản phẩm… (gõ không dấu được, vd: “thau nhua 40”)" autocomplete="off" spellcheck="false">
             <div class="results hidden" id="pos-results"></div>
           </div>
-          <div class="small muted" style="margin-top:6px">↑ ↓ để chọn, Enter để thêm vào hóa đơn. Không có trong danh sách? Chọn dòng “Thêm … (tự nhập)”.</div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">Thêm sản phẩm tự nhập</div>
-          <form class="row" id="manual-form" autocomplete="off">
-            <input class="input grow" name="name" placeholder="Tên sản phẩm" style="min-width:180px">
-            <input class="input" name="unit" placeholder="ĐVT" style="width:80px">
-            <input class="input" name="qty" placeholder="SL" value="1" inputmode="decimal" style="width:70px">
-            <input class="input" name="price" placeholder="Đơn giá" style="width:120px">
-            <button class="btn btn-primary" type="submit"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Thêm</button>
+          <div class="small muted pos-hint">Bấm vào ô (hoặc ↓) để xem sản phẩm gần đây · ↑ ↓ chọn · Enter thêm vào hóa đơn
+            <span class="kbd-hint"> · <span class="kbd">F2</span> tìm · <span class="kbd">F9</span> lưu &amp; in</span></div>
+          <form class="manual-form" id="manual-form" autocomplete="off">
+            <span class="small bold nowrap">Sản phẩm mới</span>
+            <input class="input input-sm grow" name="name" placeholder="Tên sản phẩm chưa có trong danh sách">
+            <input class="input input-sm" name="unit" placeholder="ĐVT" style="width:70px">
+            <input class="input input-sm" name="qty" placeholder="SL" value="1" inputmode="decimal" style="width:56px">
+            <input class="input input-sm" name="price" placeholder="Đơn giá" style="width:110px">
+            <button class="btn btn-sm btn-primary" type="submit"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Thêm</button>
           </form>
         </div>
-      </div>
 
-      <div class="stack pos-extra">
         <div class="card">
-          <div class="card-title">Thông tin khách hàng <span class="small muted" id="cust-hint"></span></div>
+          <div class="card-title">Khách hàng <span class="small muted" id="cust-hint"></span></div>
           <div class="form-grid" id="cust-form">
             <label class="field"><span>Tên khách hàng</span><input class="input" name="customer_name" value="${esc(draft.customer_name)}"></label>
             <label class="field"><span>Số điện thoại</span><input class="input" name="customer_phone" value="${esc(draft.customer_phone)}" inputmode="tel"></label>
-            <label class="field full"><span>Địa chỉ</span><input class="input" name="customer_address" value="${esc(draft.customer_address)}"></label>
-            <label class="field full"><span>Ghi chú trên hóa đơn</span><input class="input" name="note" value="${esc(draft.note)}"></label>
+            <label class="field"><span>Địa chỉ</span><input class="input" name="customer_address" value="${esc(draft.customer_address)}"></label>
+            <label class="field"><span>Ghi chú trên hóa đơn</span><input class="input" name="note" value="${esc(draft.note)}"></label>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-title">Chọn nhanh <span class="small muted">${store.products.length ? '' : 'Chưa có sản phẩm — vào mục Sản phẩm để nhập Excel'}</span></div>
-          <div class="quick-grid" id="quick-grid"></div>
+          <div class="small bold" style="margin-bottom:6px">Phương thức thanh toán</div>
+          <div class="method-pick" id="method-pick">
+            ${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}">${v}</button>`).join('')}
+          </div>
+          <div class="small bold" style="margin:12px 0 6px">Trạng thái thanh toán</div>
+          <div class="status-pick" id="status-pick">
+            <button type="button" class="paid" data-s="paid">Đã thanh toán</button>
+            <button type="button" class="unpaid" data-s="unpaid">Chưa thanh toán</button>
+          </div>
+          <div id="qr-section" class="hidden" style="margin-top:12px">
+            <div class="small bold" style="margin-bottom:6px">Mã QR in trên hóa đơn</div>
+            <div class="qr-pick" id="qr-pick"></div>
+          </div>
         </div>
       </div>
 
       <div class="pos-side">
         <div class="paper-preview" id="invoice-box"></div>
-        <div class="card stack">
-          <div>
-            <div class="small bold" style="margin-bottom:6px">Phương thức thanh toán</div>
-            <div class="method-pick" id="method-pick">
-              ${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}">${v}</button>`).join('')}
-            </div>
-          </div>
-          <div id="qr-section" class="hidden">
-            <div class="small bold" style="margin-bottom:6px">Mã QR in trên hóa đơn</div>
-            <div class="qr-pick" id="qr-pick"></div>
-          </div>
-          <div>
-            <div class="small bold" style="margin-bottom:6px">Trạng thái thanh toán</div>
-            <div class="status-pick" id="status-pick">
-              <button type="button" class="paid" data-s="paid">Đã thanh toán</button>
-              <button type="button" class="unpaid" data-s="unpaid">Chưa thanh toán</button>
-            </div>
+        <div class="card pos-actions">
+          <div class="row">
+            <span class="muted">Tổng cộng</span><span class="spacer"></span>
+            <span class="pos-total" id="pos-total"></span>
           </div>
           <div class="row">
             <button class="btn" id="btn-reset" type="button">Làm mới</button>
@@ -124,7 +114,6 @@ export function render(el) {
   bindManual();
   bindCustomer();
   bindPayment();
-  renderQuick();
   renderInvoiceBox();
   renderPayment();
   $('#btn-reset', el).onclick = async () => {
@@ -154,12 +143,13 @@ function bindSearch() {
   const box = $('#pos-results', root);
   const show = () => {
     const q = input.value.trim();
-    if (!q) { box.classList.add('hidden'); results = []; return; }
-    results = store.search(q, 30);
+    results = q ? store.search(q, 30) : suggestions(8);
     activeIndex = 0;
+    if (!q && !results.length) { box.classList.add('hidden'); return; }
     const lowStock = store.lowStock();
     const extraCols = store.columns.filter((c) => c.visible && !['name', 'price'].includes(c.role)).slice(0, 4);
-    box.innerHTML = results.map((p, i) => {
+    const head = q ? '' : `<div class="results-head">${recentIds().length ? 'Sản phẩm dùng gần đây' : 'Một số sản phẩm'} · gõ để tìm trong ${fmtNum(store.products.length)} sản phẩm</div>`;
+    box.innerHTML = head + results.map((p, i) => {
       const price = store.price(p);
       const stock = store.stock(p);
       const meta = extraCols.map((c) => {
@@ -173,56 +163,102 @@ function bindSearch() {
         ${stockBadge}
         <div class="num bold">${price === null ? '<span class="muted small">Chưa có giá</span>' : fmtMoney(price)}</div>
       </div>`;
-    }).join('') + `<div class="result${results.length === 0 ? ' active' : ''}" data-i="${results.length}">
-        <div class="grow"><div>Thêm “<b>${esc(q)}</b>” <span class="muted">(tự nhập giá)</span></div>
-        <div class="result-meta">${results.length ? '' : 'Không tìm thấy trong danh sách sản phẩm'}</div></div></div>`;
+    }).join('') + (q ? `<div class="result${results.length === 0 ? ' active' : ''}" data-i="${results.length}">
+        <div class="grow"><div>+ Thêm sản phẩm mới “<b>${esc(q)}</b>”</div>
+        <div class="result-meta">${results.length ? 'Tạo sản phẩm mới với tên này' : 'Không tìm thấy — tạo sản phẩm mới, nhập giá ở dòng “Sản phẩm mới”'}</div></div></div>` : '');
     box.classList.remove('hidden');
   };
   const highlight = () => $$('.result', box).forEach((r, i) => r.classList.toggle('active', i === activeIndex));
   const pick = (i) => {
     const q = input.value.trim();
-    if (i < results.length) addProduct(results[i]);
-    else if (q) addManual({ name: q, qty: 1, price: 0 }, true);
-    input.value = '';
     box.classList.add('hidden');
-    input.focus();
+    input.value = '';
+    if (i < results.length) { addProduct(results[i]); input.focus(); return; }
+    if (!q) return;
+    // Sản phẩm chưa có: chuyển tên xuống dòng "Sản phẩm mới" để nhập giá rồi lưu vào danh sách.
+    const form = $('#manual-form', root);
+    form.name.value = q;
+    form.price.focus();
   };
   input.addEventListener('input', show);
-  input.addEventListener('focus', () => { if (input.value.trim()) show(); });
+  // Không tự mở khi trang vừa tải (ô tìm kiếm được focus sẵn): chỉ mở khi bấm chuột, gõ, hoặc nhấn ↓.
+  input.addEventListener('click', () => { if (box.classList.contains('hidden')) show(); });
   input.addEventListener('keydown', (e) => {
-    const n = results.length + 1;
+    if (e.key === 'ArrowDown' && box.classList.contains('hidden')) { e.preventDefault(); show(); return; }
+    const n = results.length + (input.value.trim() ? 1 : 0);
+    if (!n) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); activeIndex = (activeIndex + 1) % n; highlight(); $('.result.active', box)?.scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); activeIndex = (activeIndex - 1 + n) % n; highlight(); $('.result.active', box)?.scrollIntoView({ block: 'nearest' }); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (input.value.trim()) pick(activeIndex); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (!box.classList.contains('hidden')) pick(activeIndex); }
     else if (e.key === 'Escape') { input.value = ''; box.classList.add('hidden'); }
   });
   box.addEventListener('mousedown', (e) => {
+    e.preventDefault(); // giữ con trỏ trong ô tìm kiếm
     const r = e.target.closest('.result');
-    if (r) { e.preventDefault(); pick(Number(r.dataset.i)); }
+    if (r) pick(Number(r.dataset.i));
   });
   input.addEventListener('blur', () => setTimeout(() => box.classList.add('hidden'), 120));
 }
 
-function addProduct(p) {
+// Sản phẩm vừa bán gần đây (lưu trên trình duyệt), hiện ra khi bấm vào ô tìm kiếm.
+const RECENT_KEY = 'hv-recent-products';
+function recentIds() {
+  try { const a = JSON.parse(localStorage.getItem(RECENT_KEY)); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+function rememberProduct(id) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentIds().filter((x) => x !== id)].slice(0, 30))); } catch { /* bỏ qua */ }
+}
+function suggestions(limit) {
+  const byId = new Map(store.products.map((p) => [p.id, p]));
+  const out = recentIds().map((id) => byId.get(id)).filter(Boolean).slice(0, limit);
+  for (const p of store.products) {
+    if (out.length >= limit) break;
+    if (!out.includes(p) && store.name(p)) out.push(p);
+  }
+  return out;
+}
+
+function addProduct(p, { qty = 1, price } = {}) {
+  rememberProduct(p.id);
   const existing = draft.items.find((it) => it.product_id === p.id);
   if (existing) {
-    existing.qty = (Number(existing.qty) || 0) + 1;
+    existing.qty = (Number(existing.qty) || 0) + qty;
+    if (price !== undefined) existing.price = price;
   } else {
     draft.items.push({
       key: crypto.randomUUID?.() || String(Date.now() + Math.random()),
-      product_id: p.id, name: store.name(p), unit: store.unit(p), qty: 1, price: store.price(p) ?? 0, stock: store.stock(p),
+      product_id: p.id, name: store.name(p), unit: store.unit(p), qty, price: price ?? store.price(p) ?? 0, stock: store.stock(p),
     });
   }
   saveDraft();
   renderInvoiceBox();
-  if (store.price(p) === null) focusField(draft.items.findIndex((it) => it.product_id === p.id), 'price');
+  if (price === undefined && store.price(p) === null) focusField(draft.items.findIndex((it) => it.product_id === p.id), 'price');
 }
 
-function addManual({ name, unit = '', qty = 1, price = 0 }, focusPrice = false) {
+function addManual({ name, unit = '', qty = 1, price = 0 }) {
   draft.items.push({ key: crypto.randomUUID?.() || String(Date.now() + Math.random()), product_id: null, name, unit, qty, price, stock: null });
   saveDraft();
   renderInvoiceBox();
-  if (focusPrice) focusField(draft.items.length - 1, 'price');
+}
+
+// Sản phẩm tự nhập: trùng tên (không dấu, không phân biệt hoa thường) thì dùng sản phẩm có sẵn, chưa có thì tạo mới trong danh sách.
+async function addNewProduct({ name, unit, qty, price }) {
+  const key = norm(name);
+  const found = store.products.find((p) => norm(store.name(p)) === key);
+  if (found) {
+    addProduct(found, { qty, price });
+    toast(`“${store.name(found)}” đã có trong danh sách, dùng sản phẩm có sẵn`);
+    return;
+  }
+  const nameCol = store.col('name');
+  if (!nameCol) { addManual({ name, unit, qty, price }); return; }
+  const values = { [nameCol]: name };
+  if (store.col('unit') && unit) values[store.col('unit')] = unit;
+  if (store.col('price')) values[store.col('price')] = price;
+  const created = await api.post('/api/products', values);
+  store.upsertProduct(created);
+  addProduct(created, { qty, price });
+  toast(`Đã thêm “${name}” vào danh sách sản phẩm`);
 }
 
 function focusField(i, f) {
@@ -232,18 +268,27 @@ function focusField(i, f) {
 function bindManual() {
   const form = $('#manual-form', root);
   moneyInput(form.price);
-  form.addEventListener('submit', (e) => {
+  let busy = false;
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (busy) return;
     const name = form.name.value.trim();
     const qty = parseNum(form.qty.value);
     const price = parseNum(form.price.value);
     if (!name) { toast('Vui lòng nhập tên sản phẩm', 'error'); form.name.focus(); return; }
     if (Number.isNaN(qty) || qty <= 0) { toast('Số lượng không hợp lệ', 'error'); form.qty.focus(); return; }
     if (Number.isNaN(price) || price < 0) { toast('Vui lòng nhập đơn giá', 'error'); form.price.focus(); return; }
-    addManual({ name, unit: form.unit.value.trim(), qty, price });
-    form.reset();
-    form.qty.value = '1';
-    form.name.focus();
+    busy = true;
+    try {
+      await addNewProduct({ name, unit: form.unit.value.trim(), qty, price });
+      form.reset();
+      form.qty.value = '1';
+      $('#pos-search', root).focus();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      busy = false;
+    }
   });
 }
 
@@ -256,25 +301,12 @@ function bindCustomer() {
   });
 }
 
-function renderQuick() {
-  const grid = $('#quick-grid', root);
-  const list = store.products.filter((p) => store.name(p)).slice(0, 24);
-  grid.innerHTML = list.map((p) => `<button type="button" class="quick-item" data-id="${p.id}">
-      <div class="q-name">${esc(store.name(p))}</div>
-      <div class="q-price">${store.price(p) === null ? '—' : fmtMoney(store.price(p))}</div>
-    </button>`).join('');
-  grid.onclick = (e) => {
-    const b = e.target.closest('.quick-item');
-    if (!b) return;
-    const p = store.products.find((x) => x.id === Number(b.dataset.id));
-    if (p) addProduct(p);
-  };
-}
-
 // ---------- hóa đơn xem trước (sửa trực tiếp) ----------
 function renderInvoiceBox() {
   const box = $('#invoice-box', root);
-  box.innerHTML = renderInvoice(draftOrder(), { editable: true });
+  const order = draftOrder();
+  box.innerHTML = renderInvoice(order, { editable: true });
+  $('#pos-total', root).textContent = fmtMoney(order.total);
   $$('input[data-f="price"]', box).forEach(moneyInput);
   box.oninput = (e) => {
     const inp = e.target.closest('input[data-f]');
@@ -310,6 +342,7 @@ function refreshTotals() {
   $('[data-total]', box).textContent = new Intl.NumberFormat('vi-VN').format(o.total) + ' đ';
   $('[data-words]', box).textContent = numberToWords(o.total);
   $('[data-qty]', box).textContent = fmtNum(o.items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+  $('#pos-total', root).textContent = fmtMoney(o.total);
 }
 
 const refreshInvoiceHeader = (() => {
