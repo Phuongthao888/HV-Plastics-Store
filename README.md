@@ -36,6 +36,27 @@ Biến môi trường (đặt trong file `.env` cạnh `server.js`, mẫu ở [.
 
 Đặt `APP_PASSWORD` (và `APP_USER`, mặc định `admin`) là bật đăng nhập. Phiên đăng nhập lưu bằng cookie 30 ngày, vẫn còn sau khi máy chủ khởi động lại. Nhập sai 10 lần trong 15 phút thì IP đó bị khóa tạm. Nút **Đăng xuất** ở cuối thanh bên trái.
 
+### Tài khoản và phân quyền
+
+`APP_USER` / `APP_PASSWORD` là **tài khoản chính** của chủ cửa hàng: luôn có toàn quyền, không xóa được trong ứng dụng, dùng để lấy lại quyền khi quên mật khẩu tài khoản khác.
+
+Thêm tài khoản ở **Cài đặt → Tài khoản** (mật khẩu ít nhất 6 ký tự, lưu dạng băm scrypt). Có hai quyền:
+
+| Quyền | Được làm |
+|---|---|
+| Chủ cửa hàng | Toàn quyền. |
+| Nhân viên bán hàng | Bán hàng, in hóa đơn, thu tiền, xem công nợ, thêm/sửa khách hàng, xem sản phẩm và lịch sử tồn kho. **Không** xóa dữ liệu, không sửa giá (sản phẩm có giá niêm yết luôn bán đúng giá niêm yết), không chuyển đơn đã thu về "chưa thanh toán", không xem Tổng quan/Báo cáo/Chốt ngày, không nhập hàng, không vào Cài đặt. |
+
+Quyền được kiểm tra ở máy chủ, không chỉ ẩn nút. Đổi mật khẩu, đổi quyền hoặc khóa tài khoản sẽ đăng xuất người đó trên mọi máy.
+
+## Sao lưu và khôi phục
+
+Ở **Cài đặt → Dữ liệu** (chỉ chủ cửa hàng):
+
+- **Tải bản sao lưu (.db)**: toàn bộ dữ liệu trong một file SQLite.
+- **Xuất Excel toàn bộ**: mỗi bảng một sheet, để xem hoặc lưu trữ (không dùng để khôi phục).
+- **Khôi phục từ bản sao lưu…**: chọn file `.db`, ứng dụng kiểm tra file rồi hiện bảng so sánh số sản phẩm, đơn, khách… giữa dữ liệu hiện tại và bản sao lưu để xác nhận. Trước khi thay, dữ liệu hiện tại được lưu thành `store.before-restore-<thời gian>.db` trong thư mục dữ liệu. Nếu bật Google Sheet, Sheet sẽ được ghi đè theo dữ liệu vừa khôi phục.
+
 ## Lưu dữ liệu vào Google Sheet
 
 SQLite vẫn là nơi xử lý; Google Sheet là bản lưu bền vững. Khi khởi động, ứng dụng tải dữ liệu từ Sheet dựng lại `store.db`; sau mỗi thay đổi, khoảng 3–5 giây sau sẽ ghi lên Sheet (mỗi bảng một tab, chỉ ghi tab có thay đổi). Lần đầu Sheet trống thì dữ liệu đang có được đẩy lên. Trạng thái và nút **Lưu ngay** ở Cài đặt → Dữ liệu.
