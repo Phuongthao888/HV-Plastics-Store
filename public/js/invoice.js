@@ -27,7 +27,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
         </tr>`;
       }
       const warn = it.stock !== null && it.stock !== undefined && Number(it.qty) > it.stock
-        ? `<div class="inv-warn">Tồn kho chỉ còn ${fmtNum(it.stock)}</div>` : '';
+        ? `<div class="inv-warn">${it.stock > 0 ? `Tồn kho chỉ còn ${fmtNum(it.stock)}` : `Hết hàng (tồn ${fmtNum(it.stock)})`}</div>` : '';
       const listPrice = it.list_price ?? null;
       const custom = listPrice !== null && Number(it.price) !== Number(listPrice)
         ? `<div class="inv-custom">Giá riêng · niêm yết ${money(listPrice)}</div>` : '';

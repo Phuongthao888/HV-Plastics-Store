@@ -26,7 +26,7 @@ export function render(el) {
         <input class="input grow" id="prod-q" placeholder="Tìm theo bất kỳ thông tin nào (không dấu)…" value="${esc(state.q)}" style="min-width:220px">
         <select class="select" id="prod-cat" style="width:auto"></select>
         <div class="seg" id="prod-stock">
-          <button data-v="all">Tất cả</button><button data-v="low">Sắp hết</button><button data-v="out">Hết hàng</button>
+          <button data-v="all">Tất cả</button><button data-v="low">Sắp hết</button><button data-v="out">Hết hàng</button><button data-v="neg">Tồn âm <span class="seg-count" id="neg-count"></span></button>
         </div>
         <button class="btn btn-danger hidden" id="btn-bulk-del"></button>
       </div>
@@ -64,6 +64,7 @@ function filtered() {
     const low = store.lowStock();
     list = list.filter((p) => {
       const s = store.stock(p) ?? 0;
+      if (state.stockFilter === 'neg') return s < 0;
       return state.stockFilter === 'out' ? s <= 0 : s > 0 && s <= low;
     });
   }
@@ -92,6 +93,9 @@ function renderTable() {
     (state.q || state.stockFilter !== 'all' || state.category ? ` · đang lọc ${list.length}` : '');
   $$('#prod-stock [data-v]', root).forEach((b) => b.classList.toggle('active', b.dataset.v === state.stockFilter));
   $('#prod-stock', root).classList.toggle('hidden', !stockCol);
+  const neg = stockCol ? store.products.filter((p) => (store.stock(p) ?? 0) < 0).length : 0;
+  $('#neg-count', root).textContent = neg || '';
+  $('#neg-count', root).classList.toggle('hidden', !neg);
 
   const catCol = store.col('category');
   const catSel = $('#prod-cat', root);
@@ -121,7 +125,8 @@ function renderTable() {
         const v = p[c.col];
         if (c.col === stockCol) {
           const s = Number(v) || 0;
-          const badge = s <= 0 ? '<span class="badge badge-bad">Hết</span>' : s <= low ? '<span class="badge badge-warn">Sắp hết</span>' : '';
+          const badge = s < 0 ? '<span class="badge badge-bad" title="Đã bán nhiều hơn số tồn: kiểm kê hoặc nhập hàng để điều chỉnh">Tồn âm</span>'
+            : s === 0 ? '<span class="badge badge-bad">Hết</span>' : s <= low ? '<span class="badge badge-warn">Sắp hết</span>' : '';
           return `<td class="num"><button class="btn btn-sm btn-ghost" data-stock title="Điều chỉnh tồn kho">${badge} <b>${fmtNum(s)}</b></button></td>`;
         }
         const text = c.type === 'REAL' ? (c.col === priceCol ? (v === null || v === undefined ? '' : fmtMoney(v)) : fmtNum(v)) : esc(v ?? '');

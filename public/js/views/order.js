@@ -701,6 +701,35 @@ function renderPrepaidDue() {
   el.textContent = draft.status === 'unpaid' && pre > 0 ? (pre >= o.total && o.total > 0 ? 'Trả đủ: sẽ lưu là Đã thanh toán' : `Còn nợ ${fmtMoney(o.total - pre)}`) : '';
 }
 
+/** Bán vượt tồn kho (tồn sẽ âm): hỏi lại kèm từng sản phẩm, tồn hiện tại và tồn sau khi bán. */
+async function confirmOverStock() {
+  // Gộp số lượng theo sản phẩm (một sản phẩm có thể nằm ở nhiều dòng).
+  const byProduct = new Map();
+  for (const it of draft.items) {
+    if (!it.product_id) continue;
+    const p = store.products.find((x) => x.id === it.product_id);
+    const stock = p ? store.stock(p) : null;
+    if (stock === null) continue;
+    const cur = byProduct.get(it.product_id) || { name: it.name, unit: it.unit, stock, qty: 0 };
+    cur.qty += Number(it.qty) || 0;
+    byProduct.set(it.product_id, cur);
+  }
+  const over = [...byProduct.values()].filter((r) => r.qty > r.stock);
+  if (!over.length) return true;
+  const n = (v) => fmtNum(v);
+  return confirmBox(over.length === 1 ? `“${over[0].name}” ${over[0].stock > 0 ? `chỉ còn ${n(over[0].stock)} trong kho` : `đã hết hàng (tồn ${n(over[0].stock)})`}. Vẫn bán ${n(over[0].qty)}?` : `${over.length} sản phẩm bán vượt số tồn kho. Vẫn lưu đơn?`, {
+    title: 'Bán vượt tồn kho',
+    okLabel: 'Vẫn bán',
+    cancelLabel: 'Xem lại đơn',
+    html: `<table class="cf-items" style="margin-top:10px">
+      <thead><tr><th>Sản phẩm</th><th class="num">Tồn hiện tại</th><th class="num">Bán</th><th class="num">Tồn sau khi bán</th></tr></thead>
+      <tbody>${over.map((r) => `<tr><td>${esc(r.name)}${r.unit ? ` <span class="muted">(${esc(r.unit)})</span>` : ''}</td><td class="num">${n(r.stock)}</td>
+        <td class="num">${n(r.qty)}</td><td class="num text-bad bold">${n(r.stock - r.qty)}</td></tr>`).join('')}</tbody>
+    </table>`,
+    note: 'Tồn kho sẽ thành số âm. Sau khi nhập hàng hoặc kiểm kê, vào Sản phẩm › lọc “Tồn âm” để điều chỉnh lại.',
+  });
+}
+
 // ---------- lưu đơn ----------
 let saving = false;
 async function submit(print) {
@@ -713,6 +742,7 @@ async function submit(print) {
     $('#cust-form [name=customer_name]', root)?.focus();
     return;
   }
+  if (!(await confirmOverStock())) return;
   const zero = draft.items.filter((it) => !(Number(it.price) > 0));
   if (zero.length && !(await confirmBox(`Có ${zero.length} sản phẩm giá 0 ₫ (${zero.map((z) => z.name).join(', ')}). Vẫn lưu?`))) return;
   if (draft.method === 'transfer' && !draft.qr_id && store.qr.length) draft.qr_id = defaultQrId();
