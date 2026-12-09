@@ -3,6 +3,7 @@ import { $, esc, toast, modal, confirmBox } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
+import { ACCENTS, MODES, getAccent, getMode, setAccent, setMode } from '../theme.js';
 
 let root = null;
 
@@ -18,6 +19,12 @@ export function render(el) {
     <div class="page-head"><div><h1 class="page-title">Cài đặt</h1><div class="page-sub">Thông tin cửa hàng, hóa đơn, mã QR chuyển khoản và dữ liệu</div></div></div>
     <div class="grid grid-main" style="align-items:start">
       <div class="stack">
+        <div class="card">
+          <div class="card-title">Giao diện <div class="seg" id="mode-pick"></div></div>
+          <div class="small muted" style="margin-bottom:12px">Chọn bộ màu bạn thích. Áp dụng ngay và lưu riêng trên máy này.</div>
+          <div class="theme-grid" id="theme-pick"></div>
+        </div>
+
         <form class="card" id="set-store">
           <div class="card-title">Thông tin cửa hàng &amp; hóa đơn</div>
           <div class="form-grid">
@@ -78,8 +85,38 @@ export function render(el) {
   preview();
   $('#qr-add', el).onclick = () => openQr(null);
   renderQr();
+  renderTheme();
   renderSync(store.sync);
   if (store.sync?.enabled) api.get('/api/sync').then(renderSync).catch(() => {});
+}
+
+function renderTheme() {
+  const accent = getAccent();
+  const mode = getMode();
+  $('#mode-pick', root).innerHTML = Object.entries(MODES)
+    .map(([k, v]) => `<button type="button" data-mode="${k}" class="${k === mode ? 'active' : ''}">${v}</button>`).join('');
+  $('#theme-pick', root).innerHTML = Object.entries(ACCENTS).map(([k, t]) => {
+    const [primary, bg, surface] = t.swatch;
+    return `<button type="button" class="theme-opt${k === accent ? ' active' : ''}" data-accent="${k}" aria-pressed="${k === accent}">
+      <div class="theme-prev" style="background:${bg}">
+        <i class="tp-side" style="background:${surface}"></i>
+        <span class="tp-main" style="background:${surface};border-radius:4px"><i class="tp-line" style="width:70%"></i><i class="tp-line" style="width:45%"></i><i class="tp-btn" style="background:${primary}"></i></span>
+      </div>
+      <div class="t-name">${esc(t.label)}</div><div class="t-desc">${esc(t.desc)}</div>
+    </button>`;
+  }).join('');
+  $('#theme-pick', root).onclick = (e) => {
+    const b = e.target.closest('[data-accent]');
+    if (!b) return;
+    setAccent(b.dataset.accent);
+    renderTheme();
+  };
+  $('#mode-pick', root).onclick = (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b) return;
+    setMode(b.dataset.mode);
+    renderTheme();
+  };
 }
 
 function renderSync(sync) {

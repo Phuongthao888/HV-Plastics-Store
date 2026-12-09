@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="/css/app.css">
   <link rel="stylesheet" href="/css/invoice.css">
   <script>
-    try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    try { var m = localStorage.getItem('theme') || 'system', a = localStorage.getItem('accent') || 'graphite', r = document.documentElement;
+      r.dataset.theme = m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; r.dataset.accent = a; } catch (e) {}
     // Mở trực tiếp file (double-click) thì không có máy chủ: thử chuyển sang server đang chạy, nếu không thì hướng dẫn.
     if (location.protocol === 'file:') {
       window.__FILE_MODE__ = true;
