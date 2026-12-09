@@ -1,5 +1,5 @@
 // Danh sách khách hàng: tìm gần đúng, xem lịch sử mua & công nợ, thêm / sửa / xóa.
-import { $, esc, fmtMoney, fmtDate, toast, modal, confirmBox, debounce, statusBadge, methodBadge } from '../utils.js';
+import { $, esc, fmtMoney, fmtDate, toast, undoToast, modal, confirmBox, debounce, statusBadge, methodBadge } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 
@@ -143,10 +143,10 @@ async function remove(c) {
   });
   if (!ok) return;
   try {
-    await api.del(`/api/customers/${c.id}`);
+    const r = await api.del(`/api/customers/${c.id}`);
     await store.reloadCustomers();
     renderTable();
-    toast(`Đã xóa khách hàng “${d.name}”`);
+    undoToast(`Đã xóa khách hàng “${d.name}”`, r.undo, async () => { await store.reloadCustomers(); if (root?.isConnected) renderTable(); });
   } catch (e) { toast(e.message, 'error'); }
 }
 

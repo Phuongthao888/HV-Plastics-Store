@@ -614,24 +614,67 @@ function updateOrder(id, data) {
   });
 }
 
+/** Đổi trạng thái nhiều đơn. Trả về trạng thái cũ của các đơn thực sự thay đổi (để hoàn tác). */
 function bulkStatus(ids, status) {
   if (!STATUSES.includes(status)) throw httpError(400, 'Trạng thái không hợp lệ');
   const t = now();
-  transaction(() => {
-    const stmt = db.prepare('UPDATE orders SET status = ?, paid_at = ?, updated_at = ? WHERE id = ? AND status <> ?');
-    for (const id of ids) stmt.run(status, status === 'paid' ? t : null, t, Number(id), status);
+  return transaction(() => {
+    const get = db.prepare('SELECT id, code, status, paid_at FROM orders WHERE id = ?');
+    const stmt = db.prepare('UPDATE orders SET status = ?, paid_at = ?, updated_at = ? WHERE id = ?');
+    const before = [];
+    for (const id of ids) {
+      const o = get.get(Number(id));
+      if (!o || o.status === status) continue;
+      before.push(o);
+      stmt.run(status, status === 'paid' ? t : null, t, o.id);
+    }
+    return before;
   });
 }
 
+/** Hoàn tác đổi trạng thái: trả lại đúng trạng thái và ngày thanh toán cũ. */
+function restoreStatus(before) {
+  transaction(() => {
+    const stmt = db.prepare('UPDATE orders SET status = ?, paid_at = ?, updated_at = ? WHERE id = ?');
+    for (const o of before) stmt.run(o.status, o.paid_at, now(), o.id);
+  });
+}
+
+/** Hủy đơn. Trả về bản chụp đơn (dòng gốc, sản phẩm, các dòng đã cộng lại kho) để có thể hoàn tác. */
 function deleteOrder(id, restoreStock = true) {
   const o = getOrder(id);
   if (!o) throw httpError(404, 'Không tìm thấy đơn hàng');
-  transaction(() => {
+  return transaction(() => {
+    const restocked = [];
     if (restoreStock) {
-      for (const it of o.items) if (it.product_id) changeStock(it.product_id, it.qty, `Hủy đơn ${o.code}`, null);
+      for (const it of o.items) {
+        if (it.product_id && changeStock(it.product_id, it.qty, `Hủy đơn ${o.code}`, null) !== null) restocked.push({ product_id: it.product_id, qty: it.qty });
+      }
     }
+    const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
+    const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(o.id);
     db.prepare('UPDATE stock_moves SET order_id = NULL WHERE order_id = ?').run(o.id);
     db.prepare('DELETE FROM orders WHERE id = ?').run(o.id);
+    return { row, items, restocked };
+  });
+}
+
+function insertRow(table, row) {
+  const keys = Object.keys(row).filter((k) => /^[a-z_]+$/.test(k));
+  db.prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((k) => row[k]));
+}
+
+/** Hoàn tác hủy đơn: ghi lại đơn với đúng mã, sản phẩm; trừ lại phần tồn kho đã cộng khi hủy. */
+function restoreOrder({ row, items, restocked }) {
+  if (db.prepare('SELECT 1 FROM orders WHERE id = ? OR code = ?').get(row.id, row.code)) {
+    throw httpError(409, `Mã đơn ${row.code} đã được dùng cho đơn khác, không hoàn tác được`);
+  }
+  return transaction(() => {
+    if (row.customer_id && !getCustomer(row.customer_id)) row = { ...row, customer_id: null };
+    insertRow('orders', row);
+    for (const it of items) insertRow('order_items', { ...it, product_id: it.product_id && getProduct(it.product_id) ? it.product_id : null });
+    for (const r of restocked) changeStock(r.product_id, -r.qty, `Hoàn tác hủy đơn ${row.code}`, row.id);
+    return getOrder(row.id);
   });
 }
 
@@ -723,10 +766,26 @@ function updateCustomer(id, data) {
   return getCustomer(cur.id);
 }
 
+/** Xóa khách. Trả về bản chụp khách và các đơn đã gắn để có thể hoàn tác. */
 function deleteCustomer(id) {
-  transaction(() => {
-    db.prepare('UPDATE orders SET customer_id = NULL WHERE customer_id = ?').run(Number(id));
-    db.prepare('DELETE FROM customers WHERE id = ?').run(Number(id));
+  const row = getCustomer(id);
+  if (!row) throw httpError(404, 'Không tìm thấy khách hàng');
+  return transaction(() => {
+    const orderIds = db.prepare('SELECT id FROM orders WHERE customer_id = ?').all(row.id).map((r) => r.id);
+    db.prepare('UPDATE orders SET customer_id = NULL WHERE customer_id = ?').run(row.id);
+    db.prepare('DELETE FROM customers WHERE id = ?').run(row.id);
+    return { row, orderIds };
+  });
+}
+
+/** Hoàn tác xóa khách: thêm lại khách với đúng mã và gắn lại các đơn cũ. */
+function restoreCustomer({ row, orderIds }) {
+  if (getCustomer(row.id)) throw httpError(409, 'Khách hàng đã tồn tại, không cần hoàn tác');
+  return transaction(() => {
+    insertRow('customers', row);
+    const link = db.prepare('UPDATE orders SET customer_id = ? WHERE id = ? AND customer_id IS NULL');
+    for (const id of orderIds) link.run(row.id, id);
+    return getCustomer(row.id);
   });
 }
 
@@ -838,7 +897,7 @@ module.exports = {
   getColumns, roleColumn, addColumn, updateColumn, reorderColumns, dropColumn,
   listProducts, getProduct, createProduct, updateProduct, deleteProducts, productUsage, adjustStock, stockMoves, importProducts,
   listQr, getQr, saveQr, deleteQr,
-  createOrder, getOrder, updateOrder, bulkStatus, deleteOrder, markPrinted, listOrders, orderCounts,
-  listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer,
+  createOrder, getOrder, updateOrder, bulkStatus, restoreStatus, deleteOrder, restoreOrder, markPrinted, listOrders, orderCounts,
+  listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer, restoreCustomer,
   stats, getSettings, saveSettings, backupTo,
 };

@@ -1,6 +1,6 @@
 // Quản lý thanh toán: 3 danh sách theo phương thức (Tiền mặt / Chuyển khoản / Công nợ),
 // trong mỗi danh sách tích chọn xem Chưa thanh toán / Đã thanh toán, đổi trạng thái là danh sách cập nhật ngay.
-import { $, $$, esc, fmtMoney, fmtDate, toast, modal, confirmBox, debounce, download, METHODS, STATUSES, statusBadge, methodBadge } from '../utils.js';
+import { $, $$, esc, fmtMoney, fmtDate, toast, undoToast, modal, confirmBox, debounce, download, METHODS, STATUSES, statusBadge, methodBadge } from '../utils.js';
 
 const orderLine = (o) => `${o.code} · ${o.customer_name || 'Khách lẻ'} · ${fmtMoney(o.total)}`;
 const PAID_NOTE = {
@@ -110,8 +110,8 @@ export function render(el) {
     if (!ids.length) return toast(`Các đơn đã chọn đều đang “${STATUSES[b.dataset.bulk]}”`);
     if (!(await confirmStatus(picked, b.dataset.bulk))) return;
     try {
-      await api.post('/api/orders/status', { ids, status: b.dataset.bulk });
-      toast(`Đã chuyển ${ids.length} đơn sang “${STATUSES[b.dataset.bulk]}”`);
+      const r = await api.post('/api/orders/status', { ids, status: b.dataset.bulk });
+      undoToast(`Đã chuyển ${ids.length} đơn sang “${STATUSES[b.dataset.bulk]}”`, r.undo, load);
       state.selected.clear();
       load();
     } catch (err) { toast(err.message, 'error'); }
@@ -198,8 +198,8 @@ function renderTable() {
       if (sBtn.dataset.status === o.status) return;
       if (!(await confirmStatus([o], sBtn.dataset.status))) return;
       try {
-        await api.put(`/api/orders/${o.id}`, { status: sBtn.dataset.status });
-        toast(`${o.code} → ${STATUSES[sBtn.dataset.status]}`);
+        const r = await api.put(`/api/orders/${o.id}`, { status: sBtn.dataset.status });
+        undoToast(`${o.code} → ${STATUSES[sBtn.dataset.status]}`, r.undo, load);
         load();
       } catch (err) { toast(err.message, 'error'); }
       return;
@@ -252,7 +252,20 @@ export async function openOrder(id, onChange) {
   };
   draw();
   const update = async (patch) => {
-    try { o = await api.put(`/api/orders/${o.id}`, patch); draw(); onChange?.(); } catch (e) { toast(e.message, 'error'); }
+    try {
+      const r = await api.put(`/api/orders/${o.id}`, patch);
+      const { undo, ...next } = r;
+      o = next;
+      draw();
+      onChange?.();
+      if (undo) {
+        undoToast(`${o.code} → ${STATUSES[o.status]}`, undo, async () => {
+          onChange?.();
+          // Hộp chi tiết còn mở thì cập nhật lại trạng thái hiển thị.
+          if (body.isConnected) { o = await api.get(`/api/orders/${o.id}`); draw(); }
+        });
+      }
+    } catch (e) { toast(e.message, 'error'); }
   };
   body.addEventListener('click', async (e) => {
     const s = e.target.closest('[data-s]');
@@ -287,9 +300,9 @@ export async function openOrder(id, onChange) {
           : 'Đơn không có sản phẩm nào trong danh sách nên tồn kho không đổi.',
       }))) return;
       try {
-        await api.del(`/api/orders/${o.id}`);
+        const r = await api.del(`/api/orders/${o.id}`);
         await store.reloadProducts();
-        toast(`Đã hủy đơn ${o.code}`);
+        undoToast(`Đã hủy đơn ${o.code}`, r.undo, async () => { await store.reloadProducts(); onChange?.(); });
         dlg.close();
         onChange?.();
       } catch (err) { toast(err.message, 'error'); }

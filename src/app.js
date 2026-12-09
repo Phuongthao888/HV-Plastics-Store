@@ -2,6 +2,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
+const crypto = require('node:crypto');
 const path = require('node:path');
 const db = require('./db');
 const printer = require('./printer');
@@ -66,6 +67,24 @@ function redirect(res, location) {
   res.end();
 }
 
+// ---------- hoàn tác ----------
+// Giữ bản chụp dữ liệu trước thao tác trong 15 giây (trong bộ nhớ) để nút "Hoàn tác" trên toast dùng được.
+const UNDO_TTL = 15 * 1000;
+const undos = new Map();
+function offerUndo(label, fn) {
+  const token = crypto.randomUUID();
+  undos.set(token, { label, fn, timer: setTimeout(() => undos.delete(token), UNDO_TTL).unref() });
+  return { token, ttl: UNDO_TTL };
+}
+route('POST', '/api/undo/:token', ({ params }) => {
+  const u = undos.get(params.token);
+  if (!u) throw db.httpError(410, 'Đã hết thời gian hoàn tác');
+  undos.delete(params.token);
+  clearTimeout(u.timer);
+  const result = u.fn();
+  return { ok: true, label: u.label, result };
+});
+
 // ---------- đăng nhập ----------
 route('POST', '/api/login', ({ req, res, body }) => auth.login(req, res, body));
 route('POST', '/api/logout', ({ req, res }) => auth.logout(req, res));
@@ -98,14 +117,28 @@ route('DELETE', '/api/columns/:col', ({ params }) => { db.dropColumn(params.col)
 
 route('GET', '/api/orders', ({ query }) => ({ orders: db.listOrders(query), counts: db.orderCounts() }));
 route('POST', '/api/orders', ({ body }) => db.createOrder(body));
-route('POST', '/api/orders/status', ({ body }) => { db.bulkStatus(Array.isArray(body.ids) ? body.ids : [], body.status); return { ok: true }; });
+route('POST', '/api/orders/status', ({ body }) => {
+  const before = db.bulkStatus(Array.isArray(body.ids) ? body.ids : [], body.status);
+  return { ok: true, changed: before.length, undo: before.length ? offerUndo('Đổi trạng thái', () => db.restoreStatus(before)) : null };
+});
 route('GET', '/api/orders/:id', ({ params }) => {
   const o = db.getOrder(params.id);
   if (!o) throw db.httpError(404, 'Không tìm thấy đơn hàng');
   return o;
 });
-route('PUT', '/api/orders/:id', ({ params, body }) => db.updateOrder(params.id, body));
-route('DELETE', '/api/orders/:id', ({ params, query }) => { db.deleteOrder(params.id, query.restore !== '0'); return { ok: true }; });
+route('PUT', '/api/orders/:id', ({ params, body }) => {
+  const prev = db.getOrder(params.id);
+  const o = db.updateOrder(params.id, body);
+  if (prev && body.status !== undefined && prev.status !== o.status) {
+    const before = [{ id: prev.id, status: prev.status, paid_at: prev.paid_at }];
+    o.undo = offerUndo('Đổi trạng thái', () => db.restoreStatus(before));
+  }
+  return o;
+});
+route('DELETE', '/api/orders/:id', ({ params, query }) => {
+  const snap = db.deleteOrder(params.id, query.restore !== '0');
+  return { ok: true, undo: offerUndo('Hủy đơn', () => db.restoreOrder(snap)) };
+});
 route('POST', '/api/orders/:id/printed', ({ params }) => db.markPrinted(params.id));
 route('POST', '/api/orders/:id/print', async ({ params }) => {
   const o = db.getOrder(params.id);
@@ -124,7 +157,10 @@ route('GET', '/api/customers', () => db.listCustomers());
 route('POST', '/api/customers', ({ body }) => db.createCustomer(body));
 route('GET', '/api/customers/:id', ({ params }) => db.customerDetail(params.id));
 route('PUT', '/api/customers/:id', ({ params, body }) => db.updateCustomer(params.id, body));
-route('DELETE', '/api/customers/:id', ({ params }) => { db.deleteCustomer(params.id); return { ok: true }; });
+route('DELETE', '/api/customers/:id', ({ params }) => {
+  const snap = db.deleteCustomer(params.id);
+  return { ok: true, undo: offerUndo('Xóa khách hàng', () => db.restoreCustomer(snap)) };
+});
 
 route('GET', '/api/stats', ({ query }) => db.stats(query));
 

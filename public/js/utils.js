@@ -106,6 +106,39 @@ export function toast(msg, type = 'info') {
   setTimeout(() => el.remove(), type === 'error' ? 5000 : 2800);
 }
 
+/**
+ * Toast kèm nút "Hoàn tác" và thanh đếm ngược. undo: { token, ttl } do máy chủ trả về.
+ * onUndone(result) chạy sau khi máy chủ đã khôi phục (vd: tải lại danh sách).
+ */
+export function undoToast(msg, undo, onUndone) {
+  if (!undo?.token) return toast(msg);
+  // Chừa 1 giây để yêu cầu kịp tới máy chủ trước khi bản chụp hết hạn.
+  const ms = Math.max(3000, Math.min(10000, (undo.ttl || 10000) - 1000));
+  const el = document.createElement('div');
+  el.className = 'toast toast-undo';
+  el.innerHTML = `<span class="grow">${esc(msg)}</span><button type="button" class="toast-btn">Hoàn tác</button>
+    <i class="toast-bar" style="animation-duration:${ms}ms"></i>`;
+  $('#toasts').appendChild(el);
+  const timer = setTimeout(() => el.remove(), ms);
+  const btn = $('.toast-btn', el);
+  btn.onclick = async () => {
+    btn.disabled = true;
+    btn.textContent = 'Đang hoàn tác…';
+    clearTimeout(timer);
+    try {
+      const r = await fetch(`/api/undo/${encodeURIComponent(undo.token)}`, { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Không hoàn tác được');
+      el.remove();
+      await onUndone?.(d.result);
+      toast(`Đã hoàn tác: ${d.label || 'thao tác vừa rồi'}`);
+    } catch (e) {
+      el.remove();
+      toast(e.message, 'error');
+    }
+  };
+}
+
 export function debounce(fn, ms = 200) {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
