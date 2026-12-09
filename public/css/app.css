@@ -313,6 +313,13 @@ table.table { width: 100%; border-collapse: collapse; }
 .chart .bar:hover { opacity: 1; }
 .chart text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
 .chart line { stroke: var(--border); stroke-width: 1; }
+.chart line.grid { stroke-dasharray: 2 4; opacity: .7; }
+.chart .hit { fill: transparent; }
+.chart .bar-main { fill: var(--primary); }
+.chart g.on .hit { fill: var(--hover); }
+.rp-chart { position: relative; }
+.table-compact th, .table-compact td { padding: 6px 8px; }
+.chart-tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 6px 20px rgba(0,0,0,.12); white-space: nowrap; z-index: 2; }
 .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 

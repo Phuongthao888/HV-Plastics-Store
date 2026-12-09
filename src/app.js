@@ -189,6 +189,8 @@ route('POST', '/api/debts/collect', ({ body }) => {
 });
 
 route('GET', '/api/stats', ({ query }) => db.stats(query));
+route('GET', '/api/reports', ({ query }) => db.report(query));
+route('GET', '/api/closing', ({ query }) => db.closing(query.date));
 
 route('GET', '/api/qr', () => db.listQr());
 route('POST', '/api/qr', ({ body }) => db.saveQr(null, body));

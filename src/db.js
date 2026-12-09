@@ -1170,6 +1170,82 @@ function stats({ period = 'day', date }) {
   };
 }
 
+// ---------- báo cáo theo khoảng ngày ----------
+const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+
+function report({ from, to } = {}) {
+  const today = now().slice(0, 10);
+  from = isDate(from) ? from : today.slice(0, 8) + '01';
+  to = isDate(to) ? to : today;
+  if (from > to) [from, to] = [to, from];
+  const range = [from + ' 00:00:00', to + ' 23:59:59'];
+  const summary = db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(paid_amount),0) AS paid,
+      COALESCE(SUM(total - paid_amount),0) AS due, COUNT(DISTINCT customer_id) AS customers
+    FROM orders WHERE created_at BETWEEN ? AND ?`).get(...range);
+  summary.items = db.prepare(`SELECT COALESCE(SUM(i.qty),0) AS q FROM order_items i JOIN orders o ON o.id = i.order_id
+    WHERE o.created_at BETWEEN ? AND ?`).get(...range).q;
+  // Tiền thực thu trong kỳ (kể cả thu nợ của đơn cũ), theo ngày thu.
+  summary.collected = db.prepare('SELECT COALESCE(SUM(amount),0) AS s FROM order_payments WHERE created_at BETWEEN ? AND ?').get(...range).s;
+  const rows = db.prepare(`SELECT substr(created_at,1,10) AS d, COUNT(*) AS orders, COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(paid_amount),0) AS paid
+    FROM orders WHERE created_at BETWEEN ? AND ? GROUP BY d`).all(...range);
+  const map = new Map(rows.map((r) => [r.d, r]));
+  const daily = [];
+  const days = Math.round((new Date(to) - new Date(from)) / 86400000);
+  if (days <= 400) {
+    for (let i = 0; i <= days; i++) {
+      const x = new Date(from + 'T00:00:00');
+      x.setDate(x.getDate() + i);
+      const k = `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+      daily.push({ date: k, orders: map.get(k)?.orders || 0, revenue: map.get(k)?.revenue || 0, paid: map.get(k)?.paid || 0 });
+    }
+  } else daily.push(...rows.map((r) => ({ date: r.d, orders: r.orders, revenue: r.revenue, paid: r.paid })));
+  const products = db.prepare(`SELECT i.name, MAX(i.unit) AS unit, SUM(i.qty) AS qty, SUM(i.amount) AS amount, COUNT(DISTINCT i.order_id) AS orders
+    FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.created_at BETWEEN ? AND ?
+    GROUP BY lower(i.name) ORDER BY amount DESC LIMIT 200`).all(...range);
+  const customers = db.prepare(`SELECT COALESCE(c.name, o.customer_name, 'Khách lẻ') AS name, c.phone, COUNT(*) AS orders,
+      SUM(o.total) AS revenue, SUM(o.total - o.paid_amount) AS due
+    FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.created_at BETWEEN ? AND ?
+    GROUP BY COALESCE(CAST(o.customer_id AS TEXT), 'x' || lower(COALESCE(o.customer_name, ''))) ORDER BY revenue DESC LIMIT 200`).all(...range);
+  const methods = db.prepare(`SELECT method, COUNT(*) AS n, COALESCE(SUM(total),0) AS total, COALESCE(SUM(paid_amount),0) AS paid
+    FROM orders WHERE created_at BETWEEN ? AND ? GROUP BY method`).all(...range);
+  return { from, to, summary, daily, products, customers, methods };
+}
+
+// ---------- chốt ngày ----------
+/** Tổng kết một ngày: tiền mặt, chuyển khoản theo từng QR, thu nợ đơn cũ, đơn còn nợ, nhập hàng. */
+function closing(date) {
+  const d = isDate(date) ? date : now().slice(0, 10);
+  const range = [d + ' 00:00:00', d + ' 23:59:59'];
+  const sales = db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(paid_amount),0) AS paid,
+      COALESCE(SUM(total - paid_amount),0) AS due FROM orders WHERE created_at BETWEEN ? AND ?`).get(...range);
+  const byMethod = db.prepare(`SELECT method, COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM orders
+    WHERE created_at BETWEEN ? AND ? GROUP BY method`).all(...range);
+  // Tiền thu trong ngày, theo hình thức; chuyển khoản tách theo mã QR của đơn.
+  const payments = db.prepare(`SELECT p.*, o.code, o.created_at AS order_created, o.customer_name, o.qr_id, q.label AS qr_label
+    FROM order_payments p JOIN orders o ON o.id = p.order_id LEFT JOIN bank_qr q ON q.id = o.qr_id
+    WHERE p.created_at BETWEEN ? AND ? ORDER BY p.created_at`).all(...range);
+  const cash = payments.filter((p) => p.method !== 'transfer');
+  const transfer = payments.filter((p) => p.method === 'transfer');
+  const byQr = new Map();
+  for (const p of transfer) {
+    const k = p.qr_id && p.qr_label ? p.qr_id : 0;
+    const cur = byQr.get(k) || { qr_id: k || null, label: p.qr_label || 'Không ghi mã QR', n: 0, amount: 0 };
+    cur.n++; cur.amount += p.amount;
+    byQr.set(k, cur);
+  }
+  const sum = (list) => list.reduce((s, p) => s + p.amount, 0);
+  const oldDebt = payments.filter((p) => p.order_created < range[0]);
+  const unpaid = db.prepare(`SELECT id, code, created_at, customer_name, method, total, paid_amount FROM orders
+    WHERE created_at BETWEEN ? AND ? AND status = 'unpaid' ORDER BY created_at`).all(...range);
+  const receipts = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM stock_receipts WHERE created_at BETWEEN ? AND ?`).get(...range);
+  return {
+    date: d, sales, byMethod,
+    collected: { total: sum(payments), cash: sum(cash), cash_n: cash.length, transfer: sum(transfer), transfer_n: transfer.length, byQr: [...byQr.values()] },
+    old_debt: { n: oldDebt.length, amount: sum(oldDebt), list: oldDebt.map((p) => ({ code: p.code, customer_name: p.customer_name, amount: p.amount, method: p.method })) },
+    unpaid, receipts,
+  };
+}
+
 // ---------- cài đặt ----------
 function getSettings() {
   const out = { ...DEFAULT_SETTINGS };
@@ -1204,5 +1280,5 @@ module.exports = {
   listReceipts, getReceipt, listSuppliers, createReceipt, deleteReceipt, restoreReceipt,
   createOrder, getOrder, updateOrder, bulkStatus, restoreStatus, deleteOrder, restoreOrder, markPrinted, listOrders, orderCounts,
   listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer, restoreCustomer,
-  stats, getSettings, saveSettings, backupTo,
+  stats, report, closing, getSettings, saveSettings, backupTo,
 };
