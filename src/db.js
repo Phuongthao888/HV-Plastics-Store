@@ -113,6 +113,17 @@ CREATE TABLE IF NOT EXISTS customers (
   created_at TEXT,
   updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT,
+  role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('owner','staff')),
+  pass_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  session_v INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT,
+  updated_at TEXT
+);
 `;
 db.exec(SCHEMA);
 
@@ -564,16 +575,28 @@ function getOrder(id) {
   return o;
 }
 
-function createOrder(data) {
+/** opts.lockPrice: sản phẩm có giá niêm yết luôn bán theo giá niêm yết (tài khoản nhân viên không được sửa giá). */
+function createOrder(data, opts = {}) {
   const items = Array.isArray(data.items) ? data.items : [];
+  const priceCol = opts.lockPrice ? roleColumn('price') : null;
+  const listPrice = (id) => {
+    if (!priceCol || !id) return null;
+    const v = db.prepare(`SELECT ${qid(priceCol.col)} AS v FROM products WHERE id = ?`).get(id)?.v;
+    const n = parseNumber(v);
+    return v === null || v === undefined || v === '' || Number.isNaN(n) ? null : n;
+  };
   const clean = items
-    .map((it) => ({
-      product_id: it.product_id ? Number(it.product_id) : null,
-      name: String(it.name ?? '').trim(),
-      unit: it.unit ? String(it.unit).trim() : null,
-      qty: parseNumber(it.qty),
-      price: parseNumber(it.price),
-    }))
+    .map((it) => {
+      const product_id = it.product_id ? Number(it.product_id) : null;
+      const locked = listPrice(product_id);
+      return {
+        product_id,
+        name: String(it.name ?? '').trim(),
+        unit: it.unit ? String(it.unit).trim() : null,
+        qty: parseNumber(it.qty),
+        price: locked ?? parseNumber(it.price),
+      };
+    })
     .filter((it) => it.name);
   if (!clean.length) throw httpError(400, 'Đơn hàng chưa có sản phẩm');
   for (const it of clean) {
@@ -1278,6 +1301,43 @@ function exportTables() {
   });
 }
 
+// ---------- tài khoản ----------
+const USER_FIELDS = 'id, username, name, role, active, created_at, updated_at';
+const listUsers = () => db.prepare(`SELECT ${USER_FIELDS} FROM users ORDER BY role, username`).all();
+const getUserAuth = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(Number(id)) || null;
+const getUserByName = (username) => db.prepare('SELECT * FROM users WHERE username = ?').get(String(username)) || null;
+const USER_ROLES = ['owner', 'staff'];
+
+function createUser({ username, name, role, pass_hash }) {
+  if (getUserByName(username)) throw httpError(400, `Tên đăng nhập “${username}” đã có`);
+  const t = now();
+  const r = db.prepare('INSERT INTO users (username, name, role, pass_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(username, String(name || '').trim() || null, USER_ROLES.includes(role) ? role : 'staff', pass_hash, t, t);
+  return db.prepare(`SELECT ${USER_FIELDS} FROM users WHERE id = ?`).get(r.lastInsertRowid);
+}
+
+/** Sửa tài khoản. Đổi mật khẩu, quyền hoặc khóa thì tăng session_v để đăng xuất các phiên cũ. */
+function updateUser(id, patch) {
+  const u = getUserAuth(id);
+  if (!u) throw httpError(404, 'Không tìm thấy tài khoản');
+  const next = {
+    name: patch.name !== undefined ? String(patch.name || '').trim() || null : u.name,
+    role: patch.role !== undefined && USER_ROLES.includes(patch.role) ? patch.role : u.role,
+    active: patch.active !== undefined ? (patch.active ? 1 : 0) : u.active,
+    pass_hash: patch.pass_hash || u.pass_hash,
+  };
+  const bump = next.role !== u.role || next.active !== u.active || next.pass_hash !== u.pass_hash;
+  db.prepare('UPDATE users SET name = ?, role = ?, active = ?, pass_hash = ?, session_v = session_v + ?, updated_at = ? WHERE id = ?')
+    .run(next.name, next.role, next.active, next.pass_hash, bump ? 1 : 0, now(), u.id);
+  return db.prepare(`SELECT ${USER_FIELDS} FROM users WHERE id = ?`).get(u.id);
+}
+
+function deleteUser(id) {
+  const r = db.prepare('DELETE FROM users WHERE id = ?').run(Number(id));
+  if (!r.changes) throw httpError(404, 'Không tìm thấy tài khoản');
+  return { ok: true };
+}
+
 // ---------- khôi phục từ bản sao lưu ----------
 const REQUIRED_TABLES = ['products', 'product_columns', 'orders', 'order_items', 'settings'];
 
@@ -1376,4 +1436,5 @@ module.exports = {
   listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer, restoreCustomer,
   stats, report, closing, getSettings, saveSettings, backupTo,
   exportTables, inspectBackup, currentSummary, restoreFrom,
+  listUsers, getUserAuth, getUserByName, createUser, updateUser, deleteUser,
 };

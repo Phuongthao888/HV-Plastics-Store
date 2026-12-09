@@ -368,3 +368,9 @@ table.table { width: 100%; border-collapse: collapse; }
 .closing-count .field { flex: 1; margin: 0; }
 .closing-diff { padding-bottom: 8px; white-space: nowrap; }
 @media (max-width: 860px) { .closing { grid-template-columns: 1fr; } }
+
+/* ---------- phân quyền ---------- */
+body.role-staff .owner-only { display: none !important; }
+body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; }
+.user-list .row { padding: 8px 0; border-bottom: 1px dashed var(--border); }
+.user-list .row:last-child { border-bottom: 0; }

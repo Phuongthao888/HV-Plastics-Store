@@ -1,5 +1,5 @@
 // Cài đặt: thông tin cửa hàng in trên hóa đơn, cấu hình in, quản lý mã QR ngân hàng, sao lưu dữ liệu.
-import { $, esc, toast, modal, confirmBox, download, fmtDate } from '../utils.js';
+import { $, $$, esc, toast, modal, confirmBox, download, fmtDate } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
@@ -58,6 +58,13 @@ export function render(el) {
         </div>
 
         <div class="card">
+          <div class="card-title">Tài khoản <button class="btn btn-sm btn-primary" id="user-add" type="button">+ Thêm tài khoản</button></div>
+          <div class="small muted" style="margin-bottom:10px">Chủ cửa hàng có toàn quyền. Nhân viên bán hàng chỉ bán hàng, in hóa đơn, thu tiền, thêm/sửa khách hàng:
+            không xóa dữ liệu, không sửa giá, không xem báo cáo, nhập hàng và cài đặt.</div>
+          <div id="user-list" class="user-list"></div>
+        </div>
+
+        <div class="card">
           <div class="card-title">Dữ liệu</div>
           <div id="sync-box"></div>
           <div class="small bold" style="margin:4px 0 6px">Sao lưu và khôi phục</div>
@@ -93,6 +100,8 @@ export function render(el) {
   preview();
   $('#qr-add', el).onclick = () => openQr(null);
   $('#bk-excel', el).onclick = exportAll;
+  $('#user-add', el).onclick = () => openUser(null);
+  renderUsers();
   $('#bk-restore', el).onclick = () => $('#bk-file', el).click();
   $('#bk-file', el).onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreBackup(f); };
   renderQr();
@@ -133,6 +142,94 @@ function renderTheme() {
     setMode(b.dataset.mode);
     renderTheme();
   };
+}
+
+// ---------- tài khoản ----------
+const ROLE_INFO = {
+  owner: { label: 'Chủ cửa hàng', badge: 'badge-info' },
+  staff: { label: 'Nhân viên bán hàng', badge: '' },
+};
+let users = { users: [], main: '', authEnabled: true };
+
+async function renderUsers() {
+  const box = root && $('#user-list', root);
+  if (!box) return;
+  try { users = await api.get('/api/users'); } catch (e) { box.innerHTML = `<div class="small text-bad">${esc(e.message)}</div>`; return; }
+  const me = store.user || {};
+  box.innerHTML = (users.authEnabled ? '' : `<div class="small text-warn" style="margin-bottom:8px">Đăng nhập đang tắt (chưa đặt <span class="mono">APP_PASSWORD</span>):
+      ai mở ứng dụng cũng có toàn quyền. Đặt <span class="mono">APP_PASSWORD</span> để bật đăng nhập và dùng các tài khoản dưới đây.</div>`)
+    + `<div class="row"><div class="grow"><div class="bold">${esc(users.main)}</div><div class="small muted">Tài khoản chính, đặt trong biến môi trường APP_USER / APP_PASSWORD</div></div>
+      <span class="badge badge-info">Chủ cửa hàng</span></div>`
+    + users.users.map((u) => `<div class="row" data-id="${u.id}">
+      <div class="grow"><div class="bold">${esc(u.name || u.username)}${u.id === me.id ? ' <span class="small muted">(bạn)</span>' : ''}</div>
+        <div class="small muted mono">${esc(u.username)}</div></div>
+      ${u.active ? '' : '<span class="badge badge-bad">Đã khóa</span>'}
+      <span class="badge ${ROLE_INFO[u.role].badge}">${ROLE_INFO[u.role].label}</span>
+      <button class="btn btn-sm" data-edit type="button">Sửa</button>
+      ${u.id === me.id ? '' : '<button class="btn btn-sm btn-ghost btn-danger" data-del type="button">Xóa</button>'}</div>`).join('')
+    + (users.users.length ? '' : '<div class="small muted" style="padding-top:8px">Chưa có tài khoản nào khác.</div>');
+  box.onclick = async (e) => {
+    const row = e.target.closest('[data-id]');
+    const u = row && users.users.find((x) => x.id === Number(row.dataset.id));
+    if (!u) return;
+    if (e.target.closest('[data-edit]')) openUser(u);
+    if (e.target.closest('[data-del]')) {
+      const ok = await confirmBox(`Xóa tài khoản “${u.name || u.username}” (${u.username})?`, {
+        title: 'Xác nhận xóa tài khoản', okLabel: 'Xóa tài khoản', danger: true,
+        details: [`Quyền: ${ROLE_INFO[u.role].label}`, 'Người dùng này bị đăng xuất ngay và không đăng nhập lại được.', 'Đơn hàng và dữ liệu họ đã tạo vẫn giữ nguyên.'],
+        note: 'Muốn tạm ngừng mà vẫn giữ tài khoản, hãy bấm Sửa và chọn “Khóa tài khoản”.',
+      });
+      if (!ok) return;
+      try { await api.del('/api/users/' + u.id); toast('Đã xóa tài khoản ' + u.username); renderUsers(); } catch (err) { toast(err.message, 'error'); }
+    }
+  };
+}
+
+function openUser(u) {
+  const isMe = u && u.id === store.user?.id;
+  const body = document.createElement('form');
+  body.className = 'stack';
+  body.autocomplete = 'off';
+  body.innerHTML = `
+    <label class="field"><span>Họ tên</span><input class="input" name="name" value="${esc(u?.name || '')}" placeholder="vd: Lan"></label>
+    <label class="field"><span>Tên đăng nhập</span><input class="input mono" name="username" value="${esc(u?.username || '')}" ${u ? 'readonly' : 'required'}
+      autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="vd: lan"></label>
+    <div class="field"><span>Quyền</span>
+      <div class="seg" data-role>${Object.entries(ROLE_INFO).map(([k, v]) => `<button type="button" data-r="${k}" class="${(u?.role || 'staff') === k ? 'active' : ''}"${isMe ? ' disabled' : ''}>${v.label}</button>`).join('')}</div></div>
+    <label class="field"><span>${u ? 'Mật khẩu mới (để trống nếu không đổi)' : 'Mật khẩu'}</span>
+      <input class="input" name="password" type="password" autocomplete="new-password" minlength="6" ${u ? '' : 'required'} placeholder="Ít nhất 6 ký tự"></label>
+    ${u && !isMe ? `<label class="check"><input type="checkbox" name="locked" ${u.active ? '' : 'checked'}> Khóa tài khoản (không cho đăng nhập)</label>` : ''}
+    ${u ? '<div class="small muted">Đổi mật khẩu, đổi quyền hoặc khóa tài khoản sẽ đăng xuất người này trên mọi máy.</div>' : ''}`;
+  let role = u?.role || 'staff';
+  $('[data-role]', body).onclick = (e) => {
+    const b = e.target.closest('[data-r]');
+    if (!b || b.disabled) return;
+    role = b.dataset.r;
+    $$('[data-r]', body).forEach((x) => x.classList.toggle('active', x === b));
+  };
+  modal({
+    title: u ? 'Sửa tài khoản' : 'Thêm tài khoản',
+    body,
+    actions: [
+      { label: 'Hủy' },
+      {
+        label: u ? 'Lưu thay đổi' : 'Tạo tài khoản', cls: 'btn-primary', onClick: async () => {
+          if (!body.reportValidity()) return false;
+          const data = { name: body.name.value, role, password: body.password.value };
+          if (u) {
+            if (body.locked) data.active = !body.locked.checked;
+            await api.put('/api/users/' + u.id, data);
+            toast('Đã lưu tài khoản ' + u.username);
+          } else {
+            const created = await api.post('/api/users', { ...data, username: body.username.value });
+            toast('Đã tạo tài khoản ' + created.username);
+          }
+          renderUsers();
+        },
+      },
+    ],
+  });
+  body.addEventListener('submit', (e) => e.preventDefault());
 }
 
 // ---------- sao lưu / khôi phục ----------

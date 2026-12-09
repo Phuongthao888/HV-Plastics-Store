@@ -14,6 +14,8 @@ export const store = {
   customers: [],
   user: null,
   authEnabled: false,
+  /** Chủ cửa hàng có toàn quyền; nhân viên chỉ bán hàng (không xóa, không sửa giá, không xem báo cáo). */
+  get isOwner() { return !this.user || this.user.role === 'owner'; },
   sync: null,
   searchIndex: new Map(),
 

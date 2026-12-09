@@ -74,7 +74,7 @@ function renderTable() {
       <td class="nowrap small">${c.last_order ? esc(fmtDate(c.last_order, false)) : '<span class="muted">—</span>'}</td>
       <td class="nowrap" style="text-align:right">
         <button class="btn btn-sm btn-ghost btn-icon" data-edit title="Sửa"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></button>
-        <button class="btn btn-sm btn-ghost btn-icon btn-danger" data-del title="Xóa"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+        <button class="btn btn-sm btn-ghost btn-icon btn-danger owner-only" data-del title="Xóa"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
       </td></tr>`).join('')}
       ${list.length ? '' : '<tr><td colspan="8" class="empty">Không tìm thấy khách phù hợp</td></tr>'}</tbody>`;
 }

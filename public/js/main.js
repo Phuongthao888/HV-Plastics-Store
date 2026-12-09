@@ -13,12 +13,15 @@ import * as reports from './views/reports.js';
 import * as settings from './views/settings.js';
 
 const VIEWS = { dashboard, reports, order, payments, debts, customers, products, receipts, settings };
+// Màn hình tài khoản nhân viên được mở.
+const STAFF_VIEWS = new Set(['order', 'payments', 'debts', 'customers', 'products']);
 const view = $('#view');
 let current = null;
 
 function route() {
-  const name = location.hash.replace(/^#\/?/, '').split('?')[0] || 'order';
-  const mod = VIEWS[name] || VIEWS.order;
+  let name = location.hash.replace(/^#\/?/, '').split('?')[0] || 'order';
+  if (!VIEWS[name] || (!store.isOwner && !STAFF_VIEWS.has(name))) name = 'order';
+  const mod = VIEWS[name];
   current = mod;
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
   // Đóng hộp thoại đang mở khi chuyển màn hình.
@@ -41,7 +44,10 @@ function initLogout() {
   if (!store.authEnabled) return;
   const btn = $('#logout-btn');
   btn.classList.remove('hidden');
-  btn.title = `Đăng xuất (${store.user})`;
+  const u = store.user || {};
+  btn.title = `Đăng xuất (${u.username || ''})`;
+  $('#logout-label').textContent = `Đăng xuất · ${u.name || u.username || ''}`;
+  if (!store.isOwner) $('#brand-sub').textContent = 'Nhân viên bán hàng';
   btn.onclick = async () => {
     try { await api.post('/api/logout'); } finally { location.href = '/login'; }
   };
@@ -60,6 +66,7 @@ window.addEventListener('unhandledrejection', (e) => { toast(e.reason?.message |
     return;
   }
   $('#brand-name').textContent = store.settings.store_name || 'HV PLASTICS';
+  document.body.classList.toggle('role-staff', !store.isOwner);
   initLogout();
   window.addEventListener('hashchange', route);
   route();

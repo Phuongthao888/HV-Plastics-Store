@@ -141,7 +141,7 @@ export function render(el) {
       <div class="pos-side">
         <div class="price-bar">
           <label class="switch" title="Tắt: đơn giá lấy theo giá niêm yết và bị khóa. Bật: nhập giá riêng cho khách này.">
-            <input type="checkbox" id="manual-price" role="switch" ${draft.manualPrice ? 'checked' : ''}><span class="switch-track"></span>
+            <input type="checkbox" id="manual-price" role="switch" ${draft.manualPrice && store.isOwner ? 'checked' : ''}${store.isOwner ? '' : ' disabled'}><span class="switch-track"></span>
             <span class="bold">Chỉnh sửa giá thủ công</span>
           </label>
           <span class="small muted" id="price-hint"></span>
@@ -278,8 +278,8 @@ function bindSearch() {
         <div class="num bold">${price === null ? '<span class="muted small">Chưa có giá</span>' : fmtMoney(price)}</div>
       </div>`;
     }).join('') + (q ? `<div class="result${results.length === 0 ? ' active' : ''}" data-i="${results.length}">
-        <div class="grow"><div>+ Thêm sản phẩm mới “<b>${esc(q)}</b>”</div>
-        <div class="result-meta">${results.length ? 'Tạo sản phẩm mới với tên này' : 'Không tìm thấy — tạo sản phẩm mới, nhập giá ở dòng “Sản phẩm mới”'}</div></div></div>` : '');
+        <div class="grow"><div>+ ${store.isOwner ? 'Thêm sản phẩm mới' : 'Thêm hàng ngoài danh mục'} “<b>${esc(q)}</b>”</div>
+        <div class="result-meta">${!store.isOwner ? 'Ghi vào đơn này, nhập giá ở dòng “Sản phẩm mới”' : results.length ? 'Tạo sản phẩm mới với tên này' : 'Không tìm thấy — tạo sản phẩm mới, nhập giá ở dòng “Sản phẩm mới”'}</div></div></div>` : '');
     box.classList.remove('hidden');
   };
   const highlight = () => $$('.result', box).forEach((r, i) => r.classList.toggle('active', i === activeIndex));
@@ -363,12 +363,13 @@ async function addNewProduct({ name, unit, qty, price }) {
   const key = norm(name);
   const found = store.products.find((p) => norm(store.name(p)) === key);
   if (found) {
-    addProduct(found, { qty, price });
+    addProduct(found, { qty, price: store.isOwner ? price : undefined });
     toast(`“${store.name(found)}” đã có trong danh sách, dùng sản phẩm có sẵn`);
     return;
   }
   const nameCol = store.col('name');
-  if (!nameCol) { addManual({ name, unit, qty, price }); return; }
+  // Nhân viên không được thêm sản phẩm vào danh sách: ghi thành dòng hàng ngoài danh mục.
+  if (!nameCol || !store.isOwner) { addManual({ name, unit, qty, price }); return; }
   const values = { [nameCol]: name };
   if (store.col('unit') && unit) values[store.col('unit')] = unit;
   if (store.col('price')) values[store.col('price')] = price;
@@ -525,7 +526,7 @@ function bindCustomer() {
 // Mặc định đơn giá theo giá niêm yết và bị khóa, tránh lỡ tay sửa. Bật công tắc để nhập giá riêng cho khách.
 // Sản phẩm chưa có giá niêm yết (hoặc nhập tay) luôn được nhập giá.
 function priceEditable(it) {
-  return draft.manualPrice || it.list_price === null || it.list_price === undefined;
+  return (draft.manualPrice && store.isOwner) || it.list_price === null || it.list_price === undefined;
 }
 
 const customItems = () => draft.items.filter((it) => it.list_price !== null && it.list_price !== undefined && Number(it.price) !== Number(it.list_price));
@@ -534,7 +535,8 @@ function renderPriceHint() {
   const el = $('#price-hint', root);
   if (!el) return;
   const n = customItems().length;
-  el.textContent = n ? `${n} sản phẩm đang dùng giá riêng` : draft.manualPrice ? 'Bấm vào đơn giá trên hóa đơn để sửa' : 'Đang dùng giá niêm yết';
+  el.textContent = !store.isOwner ? 'Chỉ chủ cửa hàng được sửa giá'
+    : n ? `${n} sản phẩm đang dùng giá riêng` : draft.manualPrice ? 'Bấm vào đơn giá trên hóa đơn để sửa' : 'Đang dùng giá niêm yết';
 }
 
 function bindManualPrice() {

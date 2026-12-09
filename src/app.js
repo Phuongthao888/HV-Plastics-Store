@@ -23,13 +23,29 @@ const MIME = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
 };
 
+// ---------- phân quyền ----------
+// Mặc định mọi API chỉ dành cho chủ cửa hàng. Nhân viên bán hàng chỉ gọi được các API dưới đây:
+// bán hàng, in, thu tiền, xem sản phẩm, thêm/sửa khách hàng. Không xóa, không sửa giá, không xem báo cáo.
+const STAFF_ROUTES = new Set([
+  'POST /api/login', 'POST /api/logout', 'POST /api/undo/:token', 'GET /api/me', 'GET /api/bootstrap', 'GET /api/sync', 'POST /api/sync',
+  'GET /api/products', 'GET /api/products/:id/moves', 'GET /api/columns', 'GET /api/qr', 'GET /api/settings',
+  'GET /api/orders', 'POST /api/orders', 'POST /api/orders/status', 'GET /api/orders/:id', 'PUT /api/orders/:id',
+  'POST /api/orders/:id/payments', 'POST /api/orders/:id/printed', 'POST /api/orders/:id/print', 'GET /api/orders/:id/receipt.txt',
+  'GET /api/customers', 'POST /api/customers', 'GET /api/customers/:id', 'PUT /api/customers/:id',
+  'GET /api/debts', 'GET /api/debts/orders', 'POST /api/debts/collect',
+]);
+const isOwner = (user) => user?.role === 'owner';
+function forbid(msg = 'Tài khoản nhân viên không có quyền thực hiện thao tác này') {
+  throw db.httpError(403, msg);
+}
+
 // ---------- router tối giản ----------
 const routes = [];
 /** opts.raw: nhận thân yêu cầu dạng nhị phân (Buffer) thay cho JSON, giới hạn opts.max byte. */
 function route(method, pattern, handler, opts = {}) {
   const keys = [];
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-  routes.push({ method, re, keys, handler, ...opts });
+  routes.push({ method, re, keys, handler, staff: STAFF_ROUTES.has(`${method} ${pattern}`), ...opts });
 }
 
 function readRaw(req, max = MAX_BODY) {
@@ -96,13 +112,19 @@ function clearUndos() {
 // ---------- đăng nhập ----------
 route('POST', '/api/login', ({ req, res, body }) => auth.login(req, res, body));
 route('POST', '/api/logout', ({ req, res }) => auth.logout(req, res));
-route('GET', '/api/me', ({ req }) => ({ user: auth.currentUser(req), authEnabled: auth.ENABLED }));
+route('GET', '/api/me', ({ user }) => ({ user, authEnabled: auth.ENABLED }));
+
+// ---------- tài khoản (chỉ chủ cửa hàng) ----------
+route('GET', '/api/users', () => ({ users: db.listUsers(), main: auth.USER, authEnabled: auth.ENABLED, roles: auth.ROLES }));
+route('POST', '/api/users', ({ body }) => auth.createUser(body));
+route('PUT', '/api/users/:id', ({ params, body, user }) => auth.updateUser(params.id, body, user));
+route('DELETE', '/api/users/:id', ({ params, user }) => auth.deleteUser(params.id, user));
 
 // ---------- API ----------
-route('GET', '/api/bootstrap', ({ req }) => ({
+route('GET', '/api/bootstrap', ({ user }) => ({
   columns: db.getColumns(), products: db.listProducts(), qr: db.listQr(), settings: db.getSettings(), roles: db.ROLES,
   customers: db.listCustomers(),
-  user: auth.currentUser(req), authEnabled: auth.ENABLED, sync: sheets.status(),
+  user, authEnabled: auth.ENABLED, sync: sheets.status(),
 }));
 route('GET', '/api/sync', () => sheets.status());
 route('POST', '/api/sync', async () => { sheets.schedule(); await sheets.flush(); return sheets.status(); });
@@ -124,8 +146,9 @@ route('PUT', '/api/columns/:col', ({ params, body }) => db.updateColumn(params.c
 route('DELETE', '/api/columns/:col', ({ params }) => { db.dropColumn(params.col); return { ok: true }; });
 
 route('GET', '/api/orders', ({ query }) => ({ orders: db.listOrders(query), counts: db.orderCounts() }));
-route('POST', '/api/orders', ({ body }) => db.createOrder(body));
-route('POST', '/api/orders/status', ({ body }) => {
+route('POST', '/api/orders', ({ body, user }) => db.createOrder(body, { lockPrice: !isOwner(user) }));
+route('POST', '/api/orders/status', ({ body, user }) => {
+  if (!isOwner(user) && body.status === 'unpaid') forbid('Nhân viên không được chuyển đơn về “chưa thanh toán”');
   const before = db.bulkStatus(Array.isArray(body.ids) ? body.ids : [], body.status);
   return { ok: true, changed: before.length, undo: before.length ? offerUndo('Đổi trạng thái', () => db.restoreStatus(before)) : null };
 });
@@ -134,8 +157,9 @@ route('GET', '/api/orders/:id', ({ params }) => {
   if (!o) throw db.httpError(404, 'Không tìm thấy đơn hàng');
   return o;
 });
-route('PUT', '/api/orders/:id', ({ params, body }) => {
+route('PUT', '/api/orders/:id', ({ params, body, user }) => {
   const prev = db.getOrder(params.id);
+  if (!isOwner(user) && body.status === 'unpaid' && prev?.status !== 'unpaid') forbid('Nhân viên không được chuyển đơn về “chưa thanh toán”');
   const before = prev && body.status !== undefined && prev.status !== body.status ? [db.paymentSnapshot(prev)] : null;
   const o = db.updateOrder(params.id, body);
   if (before && prev.status !== o.status) o.undo = offerUndo('Đổi trạng thái', () => db.restoreStatus(before));
@@ -271,8 +295,9 @@ const server = http.createServer(async (req, res) => {
       if (!r) return send(res, 404, { error: 'API không tồn tại' });
       const m = pathname.match(r.re);
       const params = Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]]));
+      if (!r.staff && !isOwner(user)) return send(res, 403, { error: 'Tài khoản nhân viên không có quyền thực hiện thao tác này' });
       const body = r.raw ? await readRaw(req, r.max) : req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : {};
-      const result = await r.handler({ req, res, params, body, query: Object.fromEntries(url.searchParams) });
+      const result = await r.handler({ req, res, user, params, body, query: Object.fromEntries(url.searchParams) });
       if (!res.headersSent) send(res, 200, result ?? { ok: true });
       if (req.method !== 'GET' && !NO_SYNC.has(pathname)) sheets.schedule();
       return;

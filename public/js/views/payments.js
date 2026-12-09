@@ -130,7 +130,7 @@ function paymentsTable(o, deletable = false) {
     return `<div class="pay-list">${list.map((p) => `<div class="pay-item" data-pid="${p.id}">
         <div class="grow"><div><b>${fmtMoney(p.amount)}</b> <span class="muted">· ${esc(PAY_METHODS[p.method] || p.method)}</span></div>
           <div class="small muted">${esc(fmtDate(p.created_at))}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
-        <button type="button" class="btn btn-sm btn-ghost btn-danger" data-del-pay title="Xóa lần thu ghi nhầm">Xóa</button>
+        <button type="button" class="btn btn-sm btn-ghost btn-danger owner-only" data-del-pay title="Xóa lần thu ghi nhầm">Xóa</button>
       </div>`).join('')}
       <div class="pay-item pay-total"><span class="grow">Đã trả</span><b>${fmtMoney(o.paid_amount)}</b></div></div>`;
   }
@@ -138,7 +138,7 @@ function paymentsTable(o, deletable = false) {
     <thead><tr><th>Thời gian</th><th>Hình thức</th><th>Ghi chú</th><th class="num">Số tiền</th>${deletable ? '<th></th>' : ''}</tr></thead>
     <tbody>${list.map((p) => `<tr data-pid="${p.id}"><td class="nowrap">${esc(fmtDate(p.created_at))}</td><td>${esc(PAY_METHODS[p.method] || p.method)}</td>
       <td class="small">${esc(p.note || '')}</td><td class="num">${fmtMoney(p.amount)}</td>
-      ${deletable ? '<td class="num"><button type="button" class="btn btn-sm btn-ghost btn-danger" data-del-pay title="Xóa lần thu ghi nhầm">Xóa</button></td>' : ''}</tr>`).join('')}</tbody>
+      ${deletable ? '<td class="num"><button type="button" class="btn btn-sm btn-ghost btn-danger owner-only" data-del-pay title="Xóa lần thu ghi nhầm">Xóa</button></td>' : ''}</tr>`).join('')}</tbody>
     <tfoot><tr><td colspan="3">Đã trả</td><td class="num">${fmtMoney(o.paid_amount)}</td>${deletable ? '<td></td>' : ''}</tr></tfoot>
   </table>`;
 }
@@ -172,7 +172,7 @@ export function render(el) {
       <div class="row hidden" id="pay-bulk" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
         <span class="bold" id="pay-bulk-n"></span>
         <button class="btn btn-sm" data-bulk="paid">Đánh dấu Đã thanh toán</button>
-        <button class="btn btn-sm" data-bulk="unpaid">Đánh dấu Chưa thanh toán</button>
+        <button class="btn btn-sm owner-only" data-bulk="unpaid">Đánh dấu Chưa thanh toán</button>
         <button class="btn btn-sm btn-ghost" data-bulk="clear">Bỏ chọn</button>
       </div>
     </div>
@@ -268,7 +268,7 @@ function renderTable() {
       <td class="num bold">${fmtMoney(o.total)}${isPartial(o) ? `<div class="small muted" style="font-weight:400">đã trả ${fmtMoney(o.paid_amount)}</div><div class="small text-warn">còn ${fmtMoney(dueOf(o))}</div>` : ''}</td>
       <td><div class="status-pick" style="width:230px">
         <button type="button" class="paid${o.status === 'paid' ? ' active' : ''}" data-status="paid">Đã TT</button>
-        <button type="button" class="unpaid${o.status === 'unpaid' ? ' active' : ''}" data-status="unpaid">Chưa TT</button></div>
+        <button type="button" class="unpaid${o.status === 'unpaid' ? ' active' : ' owner-only'}" data-status="unpaid">Chưa TT</button></div>
         ${o.paid_at && o.status === 'paid' ? `<div class="small muted">lúc ${fmtDate(o.paid_at)}</div>` : ''}${isPartial(o) ? '<span class="badge badge-info" style="margin-top:4px">Trả một phần</span>' : ''}</td>
       <td class="actions">
         <button class="btn btn-sm btn-ghost btn-icon" data-print title="In hóa đơn${o.print_count ? ` (đã in ${o.print_count} lần)` : ''}"><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg></button>
@@ -332,7 +332,7 @@ export async function openOrder(id, onChange) {
         <div class="small muted">Tạo lúc ${fmtDate(o.created_at)}${o.paid_at ? ` · Thanh toán lúc ${fmtDate(o.paid_at)}` : ''} · In ${o.print_count} lần</div>
         <div><div class="small bold" style="margin-bottom:6px">Trạng thái</div>
           <div class="status-pick"><button type="button" class="paid${o.status === 'paid' ? ' active' : ''}" data-s="paid">Đã thanh toán</button>
-          <button type="button" class="unpaid${o.status === 'unpaid' ? ' active' : ''}" data-s="unpaid">Chưa thanh toán</button></div></div>
+          <button type="button" class="unpaid${o.status === 'unpaid' ? ' active' : ' owner-only'}" data-s="unpaid">Chưa thanh toán</button></div></div>
         <div><div class="small bold" style="margin-bottom:6px">Phương thức</div>
           <div class="method-pick">${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}" class="${o.method === k ? 'active' : ''}">${v}</button>`).join('')}</div></div>
         <div><div class="small bold row" style="margin-bottom:6px">Các lần thu tiền<span class="spacer"></span>
@@ -342,7 +342,7 @@ export async function openOrder(id, onChange) {
         ${o.method === 'transfer' ? `<div><div class="small bold" style="margin-bottom:6px">Mã QR</div>
           <select class="select" data-qr><option value="">— Không in QR —</option>${store.qr.map((q) => `<option value="${q.id}"${q.id === o.qr_id ? ' selected' : ''}>${esc(q.label)}</option>`).join('')}</select></div>` : ''}
         <button class="btn btn-primary" data-print><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>In hóa đơn</button>
-        <button class="btn btn-danger" data-delete>Hủy đơn (hoàn lại tồn kho)</button>
+        <button class="btn btn-danger owner-only" data-delete>Hủy đơn (hoàn lại tồn kho)</button>
       </div></div>`;
   };
   draw();

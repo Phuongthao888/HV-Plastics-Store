@@ -15,10 +15,10 @@ export function render(el) {
     <div class="page-head">
       <div><h1 class="page-title">Sản phẩm</h1><div class="page-sub" id="prod-sub"></div></div>
       <div class="row">
-        <button class="btn" id="btn-import"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>Nhập Excel</button>
+        <button class="btn owner-only" id="btn-import"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>Nhập Excel</button>
         <button class="btn" id="btn-export"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Xuất Excel</button>
-        <button class="btn" id="btn-cols"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 3h18v18H3z"/></svg>Quản lý cột</button>
-        <button class="btn btn-primary" id="btn-add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Thêm sản phẩm</button>
+        <button class="btn owner-only" id="btn-cols"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 3h18v18H3z"/></svg>Quản lý cột</button>
+        <button class="btn btn-primary owner-only" id="btn-add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Thêm sản phẩm</button>
       </div>
     </div>
     <div class="card" style="margin-bottom:12px">
@@ -28,7 +28,7 @@ export function render(el) {
         <div class="seg" id="prod-stock">
           <button data-v="all">Tất cả</button><button data-v="low">Sắp hết</button><button data-v="out">Hết hàng</button><button data-v="neg">Tồn âm <span class="seg-count" id="neg-count"></span></button>
         </div>
-        <button class="btn btn-danger hidden" id="btn-bulk-del"></button>
+        <button class="btn btn-danger hidden owner-only" id="btn-bulk-del"></button>
       </div>
     </div>
     <div class="table-wrap" style="max-height:calc(100vh - 230px)"><table class="table" id="prod-table"></table></div>
@@ -109,7 +109,7 @@ function renderTable() {
   const table = $('#prod-table', root);
   if (!store.products.length) {
     table.innerHTML = `<tbody><tr><td class="empty">Chưa có sản phẩm nào.<br><br>
-      <button class="btn btn-primary" data-act="import">Nhập từ file Excel</button> hoặc <button class="btn" data-act="add">Thêm thủ công</button></td></tr></tbody>`;
+      <span class="owner-only"><button class="btn btn-primary" data-act="import">Nhập từ file Excel</button> hoặc <button class="btn" data-act="add">Thêm thủ công</button></span></td></tr></tbody>`;
     table.onclick = (e) => { const a = e.target.closest('[data-act]')?.dataset.act; if (a === 'import') openImport(() => render(root)); if (a === 'add') openForm(null); };
     $('#btn-more', root).classList.add('hidden');
     return;
@@ -127,14 +127,14 @@ function renderTable() {
           const s = Number(v) || 0;
           const badge = s < 0 ? '<span class="badge badge-bad" title="Đã bán nhiều hơn số tồn: kiểm kê hoặc nhập hàng để điều chỉnh">Tồn âm</span>'
             : s === 0 ? '<span class="badge badge-bad">Hết</span>' : s <= low ? '<span class="badge badge-warn">Sắp hết</span>' : '';
-          return `<td class="num"><button class="btn btn-sm btn-ghost" data-stock title="Điều chỉnh tồn kho">${badge} <b>${fmtNum(s)}</b></button></td>`;
+          return `<td class="num"><button class="btn btn-sm btn-ghost" data-stock title="${store.isOwner ? 'Điều chỉnh tồn kho' : 'Lịch sử tồn kho'}">${badge} <b>${fmtNum(s)}</b></button></td>`;
         }
         const text = c.type === 'REAL' ? (c.col === priceCol ? (v === null || v === undefined ? '' : fmtMoney(v)) : fmtNum(v)) : esc(v ?? '');
-        return `<td class="${c.type === 'REAL' ? 'num' : ''}"><span class="cell-edit" data-col="${c.col}" title="Bấm để sửa">${text || '<span class="muted">—</span>'}</span></td>`;
+        return `<td class="${c.type === 'REAL' ? 'num' : ''}"><span class="${store.isOwner ? 'cell-edit' : ''}" data-col="${c.col}"${store.isOwner ? ' title="Bấm để sửa"' : ''}>${text || '<span class="muted">—</span>'}</span></td>`;
       }).join('')}
       <td class="actions">
-        <button class="btn btn-sm btn-ghost btn-icon" data-edit title="Sửa"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></button>
-        <button class="btn btn-sm btn-ghost btn-icon btn-danger" data-del title="Xóa"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+        <button class="btn btn-sm btn-ghost btn-icon owner-only" data-edit title="Sửa"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+        <button class="btn btn-sm btn-ghost btn-icon btn-danger owner-only" data-del title="Xóa"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
       </td></tr>`).join('')}
       ${shown.length ? '' : `<tr><td colspan="${cols.length + 2}" class="empty">Không có sản phẩm phù hợp</td></tr>`}
     </tbody>`;
@@ -327,7 +327,7 @@ async function openStock(p) {
   body.innerHTML = `
     <div class="row" style="margin-bottom:14px"><div class="grow"><div class="bold">${esc(store.name(p))}</div><div class="small muted">${esc(store.sku(p))}</div></div>
       <div style="text-align:right"><div class="stat-label">Tồn hiện tại</div><div class="stat-value">${fmtNum(cur)} <span class="small muted">${esc(store.unit(p))}</span></div></div></div>
-    <form class="stack" id="stock-form">
+    <form class="stack${store.isOwner ? '' : ' hidden'}" id="stock-form">
       <div class="seg" id="stock-mode"><button type="button" data-m="in" class="active">Nhập thêm (+)</button><button type="button" data-m="out">Xuất bớt (−)</button><button type="button" data-m="set">Kiểm kê (đặt lại)</button></div>
       <div class="form-grid">
         <label class="field"><span id="stock-amount-label">Số lượng nhập thêm</span><input class="input" name="amount" inputmode="decimal" required></label>
@@ -354,18 +354,18 @@ async function openStock(p) {
   };
   form.amount.oninput = after;
   const m = modal({
-    title: 'Điều chỉnh tồn kho',
+    title: store.isOwner ? 'Điều chỉnh tồn kho' : 'Lịch sử tồn kho',
     body,
     actions: [
       { label: 'Đóng' },
-      {
+      ...!store.isOwner ? [] : [{
         label: 'Lưu điều chỉnh', cls: 'btn-primary', onClick: async () => {
           const updated = await api.post(`/api/products/${p.id}/stock`, { mode, amount: form.amount.value, reason: form.reason.value });
           store.upsertProduct(updated);
           renderTable();
           toast('Đã cập nhật tồn kho');
         },
-      },
+      }],
     ],
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); $('.modal-foot .btn-primary', m.el).click(); });
