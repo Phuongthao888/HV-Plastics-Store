@@ -1281,7 +1281,10 @@ function getSettings() {
 function saveSettings(patch) {
   transaction(() => {
     const stmt = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
-    for (const [k, v] of Object.entries(patch || {})) if (k in DEFAULT_SETTINGS) stmt.run(k, v === null || v === undefined ? '' : String(v));
+    for (const [k, v] of Object.entries(patch || {})) {
+      if (!(k in DEFAULT_SETTINGS)) continue;
+      stmt.run(k, k === 'paper' ? (v === '58mm' ? '58mm' : '80mm') : v === null || v === undefined ? '' : String(v));
+    }
   });
   return getSettings();
 }

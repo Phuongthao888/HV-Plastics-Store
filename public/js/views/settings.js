@@ -41,7 +41,7 @@ export function render(el) {
           <div class="card-title" style="margin-top:18px">In hóa đơn</div>
           <div class="form-grid">
             <label class="field"><span>Khổ giấy</span><select class="select" name="paper">
-              ${[['80mm', 'Giấy nhiệt 80mm'], ['58mm', 'Giấy nhiệt 58mm'], ['A5', 'Khổ A5']].map(([v, l]) => `<option value="${v}"${s.paper === v ? ' selected' : ''}>${l}</option>`).join('')}
+              ${[['80mm', 'Cuộn giấy nhiệt 80mm'], ['58mm', 'Cuộn giấy nhiệt 58mm']].map(([v, l]) => `<option value="${v}"${s.paper === v ? ' selected' : ''}>${l}</option>`).join('')}
             </select></label>
             <div class="field"><span>Máy in trên thiết bị này</span>
               <div class="row"><span id="printer-now" class="grow small"></span><button class="btn btn-sm" type="button" id="printer-setup">Cài đặt máy in</button></div>
