@@ -119,7 +119,8 @@ export function render(el) {
           <div id="agent-box"><div class="small muted">Đang tải…</div></div>
         </div>
 
-        <div class="card">
+        <!-- Ẩn theo yêu cầu: đồng bộ Google Sheet, sao lưu và khôi phục vẫn chạy ngầm; bỏ "hidden" để hiện lại. -->
+        <div class="card" id="data-card" hidden>
           <div class="card-title">Dữ liệu</div>
           <div id="sync-box"></div>
           <div class="small bold" style="margin:4px 0 6px">Sao lưu và khôi phục</div>
