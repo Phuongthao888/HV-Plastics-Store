@@ -2,7 +2,7 @@ import { $, $$, esc, toast } from './utils.js';
 import { store } from './store.js';
 import { api } from './api.js';
 import { apply as applyTheme, toggleMode } from './theme.js';
-import { initMobile } from './mobile.js';
+import { initMobile, onRoute } from './mobile.js';
 import * as dashboard from './views/dashboard.js';
 import * as order from './views/order.js';
 import * as payments from './views/payments.js';
@@ -25,8 +25,7 @@ function route() {
   const mod = VIEWS[name];
   current = mod;
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
-  // Thanh điều hướng dưới trên điện thoại cuộn ngang: đưa mục đang mở vào giữa.
-  $('.nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  onRoute(name);
   // Đóng hộp thoại đang mở khi chuyển màn hình.
   $$('.modal-backdrop').forEach((m) => m.remove());
   try {

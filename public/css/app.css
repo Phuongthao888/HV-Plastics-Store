@@ -339,12 +339,7 @@ table.table { width: 100%; border-collapse: collapse; }
 }
 @media (max-width: 760px) {
   .layout { flex-direction: column; }
-  .sidebar { position: fixed; bottom: 0; top: auto; left: 0; right: 0; width: auto; height: auto; flex-direction: row; padding: 4px; border-right: 0; border-top: 1px solid var(--border); z-index: 100; }
-  .brand, .theme-btn span { display: none; }
-  .nav { flex-direction: row; flex: 1; justify-content: space-around; }
-  .nav a { flex-direction: column; gap: 2px; font-size: 11px; padding: 6px 4px; flex: 1; text-align: center; }
-  .theme-btn { margin: 0; padding: 6px; }
-  .main { padding: 16px 16px 90px; }
+  .main { padding: 14px 14px 24px; }
   .grid-2, .grid-3, .order-detail, .form-grid { grid-template-columns: minmax(0, 1fr); }
   .manual-form { flex-wrap: wrap; }
   .status-pick { max-width: none; }
@@ -394,17 +389,12 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   .main { padding: 20px 20px 40px; }
 }
 @media (max-width: 760px) {
-  /* Thanh điều hướng dưới: một dòng, vuốt ngang khi nhiều mục. */
-  .nav { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
-  .nav::-webkit-scrollbar { display: none; }
-  .nav a { flex: 1 0 64px; white-space: nowrap; }
   /* Chữ 16px để iPhone không tự phóng to khi bấm vào ô nhập. */
   .input, .select, textarea.input { font-size: 16px; height: 40px; }
   .input-sm { font-size: 14px; height: 34px; }
-  .pos-actions { bottom: 66px; padding: 10px 12px; gap: 6px; }
+  .pos-actions { bottom: calc(10px + env(safe-area-inset-bottom)); padding: 10px 12px; gap: 6px; }
   .pos-total { font-size: 20px; }
   .pos-actions .draft-state:empty { display: none; }
-  .main { padding-bottom: 96px; }
 }
 /* Màn cảm ứng: bỏ gợi ý bàn phím, nới vùng bấm trên hóa đơn. */
 @media (pointer: coarse) {
@@ -438,3 +428,75 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
 .agent-steps { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 2px; }
 .inv-flags { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; }
 .form-grid > [hidden] { display: none !important; }
+
+/* ---------- điện thoại: thanh trên cùng + menu trượt, bảng dạng thẻ ---------- */
+.topbar, .drawer-backdrop { display: none; }
+@media (max-width: 760px) {
+  /* Thanh trên cùng: nút ☰ góc trái, tên màn hình ở giữa. Không đặt menu ở đáy vì iPhone dùng vùng đó để vuốt chuyển ứng dụng. */
+  .topbar {
+    display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 90;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--border);
+  }
+  .topbar-btn { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--text); cursor: pointer; }
+  .topbar-btn:active { background: var(--hover); }
+  .topbar-btn svg { width: 22px; height: 22px; }
+  .topbar-title { flex: 1; min-width: 0; text-align: center; font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-logo { width: 32px; height: 32px; font-size: 12px; border-radius: 8px; flex-shrink: 0; margin: 0 4px; }
+
+  /* Menu trượt từ trái. */
+  .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 120; width: min(80vw, 300px); height: 100%;
+    padding: calc(16px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)); overflow-y: auto;
+    transform: translateX(-105%); transition: transform .22s ease; box-shadow: 0 0 40px rgba(0, 0, 0, .25); border-right: 0;
+  }
+  .drawer-open .sidebar { transform: none; }
+  .drawer-backdrop { display: block; position: fixed; inset: 0; z-index: 110; background: rgba(0, 0, 0, .4); opacity: 0; pointer-events: none; transition: opacity .22s; }
+  .drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
+  .drawer-open { overflow: hidden; }
+  .nav a { padding: 12px 12px; font-size: 15px; }
+  .nav a svg, .theme-btn svg { width: 20px; height: 20px; }
+  .theme-btn { padding: 12px; font-size: 15px; }
+  .theme-btn span { display: inline; }
+
+  /* Đầu trang gọn: tên màn hình đã có trên thanh trên cùng. */
+  .page-head { margin-bottom: 14px; gap: 10px; align-items: stretch; }
+  .page-head > div:first-child { display: none; }
+  .page-head > .row, .page-head > .btn { width: 100%; }
+  .page-head > .btn { justify-content: center; }
+  .toasts { left: 12px; right: 12px; top: calc(64px + env(safe-area-inset-top)); }
+  .toast { max-width: none; }
+
+  /* Ô số liệu: 2 cột, gọn. */
+  .grid-3:has(> .card > .stat-value), .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .card:has(> .stat-value) { padding: 10px 12px; }
+  .stat-value { font-size: 18px; }
+
+  /* Thanh tìm kiếm / bộ lọc: ô tìm full chiều ngang, ngày từ–đến chia đôi. */
+  .card > .row > .spacer { display: none; }
+  .card > .row > .input { flex: 1 1 100% !important; width: 100% !important; max-width: none !important; }
+  .card > .row > label.row { flex: 1 1 40%; min-width: 0; }
+  .card > .row > label.row > .input, .card > .row > label.row > .select { flex: 1; width: auto !important; min-width: 0; }
+
+  /* Bảng → thẻ: mỗi dòng một thẻ, mỗi ô "Nhãn ……… giá trị". */
+  .table-wrap:has(> table.cardify) { border: 0; background: none; max-height: none !important; overflow: visible; border-radius: 0; }
+  table.cardify, table.cardify tbody { display: block; }
+  table.cardify thead { display: none; }
+  table.cardify tr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-bottom: 8px; padding: 10px 12px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
+  }
+  table.cardify tbody tr:hover { background: var(--surface); }
+  table.cardify tr.selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--focus); }
+  table.cardify td { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 3px 0; border: 0; text-align: right; }
+  table.cardify td::before { content: attr(data-label); flex-shrink: 0; color: var(--muted); font-size: 12.5px; font-weight: 500; text-align: left; }
+  table.cardify td[data-label=""] { width: auto; }
+  table.cardify td[data-label=""]::before { content: none; }
+  table.cardify td.card-title { flex: 1 1 0; width: auto; min-width: 55%; justify-content: flex-start; text-align: left; font-weight: 700; font-size: 15px; padding-bottom: 4px; }
+  table.cardify td.card-title::before { content: none; }
+  table.cardify td.actions { width: 100%; justify-content: flex-end; padding-top: 6px; }
+  table.cardify td.actions:empty, table.cardify td[data-label=""]:empty { display: none; }
+  table.cardify td[colspan], table.cardify td.empty { width: 100%; justify-content: center; text-align: center; }
+  table.cardify input[type=checkbox] { width: 20px; height: 20px; }
+}
+@media (max-width: 760px) { table.cardify td { background: none !important; box-shadow: none !important; } table.cardify td.card-title > * { margin: 0; } }
