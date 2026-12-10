@@ -67,7 +67,7 @@ Cài đặt một lần:
 2. *IAM & Admin → Service Accounts* → tạo service account → tab *Keys* → *Add key → JSON*, tải file khóa về.
 3. Tạo một Google Sheet trống, bấm **Chia sẻ** cho email của service account (dạng `...@...iam.gserviceaccount.com`) với quyền **Người chỉnh sửa**.
 4. Lấy ID trong link Sheet: `https://docs.google.com/spreadsheets/d/<ID>/edit`.
-5. Trên máy: đặt `GOOGLE_SHEET_ID` và `GOOGLE_SERVICE_ACCOUNT_FILE=đường/dẫn/file.json` trong `.env`. Trên Render: dán nguyên nội dung file JSON vào `GOOGLE_SERVICE_ACCOUNT_JSON`.
+5. Trên máy: đặt `GOOGLE_SHEET_ID` và `GOOGLE_SERVICE_ACCOUNT_FILE=đường/dẫn/file.json` trong `.env`. Trên Render: dán **nguyên nội dung** file JSON (bắt đầu bằng `{`) vào `GOOGLE_SERVICE_ACCOUNT_JSON`, không nhập đường dẫn `credentials/...` vì thư mục này không được đưa lên GitHub. Hoặc tải file lên *Environment → Secret Files* của Render (tên `service_account.json`) rồi nhập `/etc/secrets/service_account.json` vào ô đó.
 
 Lưu ý:
 
