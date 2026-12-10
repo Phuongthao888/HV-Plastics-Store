@@ -473,7 +473,7 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   .stat-value { font-size: 18px; }
 
   /* Thanh tìm kiếm / bộ lọc: ô tìm full chiều ngang, ngày từ–đến chia đôi. */
-  .card > .row > .spacer { display: none; }
+  .card:not(.pos-actions) > .row > .spacer { display: none; }
   .card > .row > .input { flex: 1 1 100% !important; width: 100% !important; max-width: none !important; }
   .card > .row > label.row { flex: 1 1 40%; min-width: 0; }
   .card > .row > label.row > .input, .card > .row > label.row > .select { flex: 1; width: auto !important; min-width: 0; }
@@ -500,3 +500,24 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   table.cardify input[type=checkbox] { width: 20px; height: 20px; }
 }
 @media (max-width: 760px) { table.cardify td { background: none !important; box-shadow: none !important; } table.cardify td.card-title > * { margin: 0; } }
+@media (max-width: 760px) {
+  /* Trạng thái thanh toán: 2 nút chia đôi một hàng, ô "Khách trả trước" rộng hết hàng bên dưới. */
+  .status-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .status-row .status-pick { flex: none; width: 100%; }
+  .status-pick button, .method-pick button { min-height: 44px; font-size: 14px; white-space: nowrap; }
+  .prepaid { width: 100%; }
+}
+@media (max-width: 760px) {
+  /* Thanh tổng tiền dính đáy: luôn đúng 2 hàng (máy in + tổng tiền, rồi 3 nút) để không che nội dung. */
+  .pos-actions > .row { flex-wrap: nowrap; gap: 6px; }
+  .pos-actions .draft-state { display: none; }
+  .pos-actions .printer-chip { max-width: 120px; padding-left: 6px; padding-right: 6px; }
+  .pos-actions > .row:last-of-type > .spacer { display: none; }
+  .pos-actions > .row:last-of-type > .btn { flex: 1 1 0; min-width: 0; justify-content: center; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+  .pos-actions > .row:last-of-type > #btn-save-print { flex-grow: 1.6; }
+}
+@media (max-width: 400px) {
+  .pos-actions > .row:first-of-type > .muted { display: none; }
+  .pos-total { font-size: 19px; }
+  .pos-actions .printer-chip .ellipsis { max-width: 70px; }
+}

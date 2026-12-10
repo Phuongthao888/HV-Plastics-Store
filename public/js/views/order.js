@@ -132,7 +132,7 @@ export function render(el) {
               <button type="button" class="unpaid" data-s="unpaid">Chưa thanh toán</button>
             </div>
             <label class="prepaid hidden" id="prepaid-box" title="Khách trả trước một phần, phần còn lại ghi nợ">
-              <input class="input" id="prepaid" placeholder="Khách trả trước" value="${draft.prepaid ? esc(new Intl.NumberFormat('vi-VN').format(draft.prepaid)) : ''}" autocomplete="off">
+              <input class="input" id="prepaid" placeholder="Khách trả trước (đ)" inputmode="numeric" value="${draft.prepaid ? esc(new Intl.NumberFormat('vi-VN').format(draft.prepaid)) : ''}" autocomplete="off">
               <span class="small muted" id="prepaid-due"></span>
             </label>
           </div>
