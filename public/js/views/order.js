@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
 import { printOrder } from '../printer.js';
+import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
 
 const DRAFT_KEY = 'hv-draft-order';
@@ -149,7 +150,8 @@ export function render(el) {
         <div class="paper-preview" id="invoice-box"></div>
         <div class="card pos-actions">
           <div class="row">
-            <span class="muted">Tổng cộng</span><span class="spacer"></span>
+            <span id="printer-chip"></span><span class="spacer"></span>
+            <span class="muted">Tổng cộng</span>
             <span class="pos-total" id="pos-total"></span>
           </div>
           <div class="draft-state" id="draft-state" aria-live="polite"></div>
@@ -165,6 +167,10 @@ export function render(el) {
       </div>
     </div>`;
 
+  const chip = $('#printer-chip', root);
+  const showChip = () => { chip.innerHTML = printerChip(); };
+  showChip();
+  chip.onclick = (e) => { if (e.target.closest('[data-printer]')) openPrinterSetup(showChip); };
   bindSearch();
   bindManual();
   bindCustomer();

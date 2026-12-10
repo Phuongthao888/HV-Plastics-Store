@@ -4,6 +4,8 @@ import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
 import { qrCardBody, qrTitle } from '../qr.js';
+import { openPrinterSetup } from '../printer-setup.js';
+import { getConfig, PRINTER_TYPES } from '../printer.js';
 import { ACCENTS, MODES, getAccent, getMode, setAccent, setMode } from '../theme.js';
 
 let root = null;
@@ -41,12 +43,9 @@ export function render(el) {
             <label class="field"><span>Khổ giấy</span><select class="select" name="paper">
               ${[['80mm', 'Giấy nhiệt 80mm'], ['58mm', 'Giấy nhiệt 58mm'], ['A5', 'Khổ A5']].map(([v, l]) => `<option value="${v}"${s.paper === v ? ' selected' : ''}>${l}</option>`).join('')}
             </select></label>
-            <label class="field"><span>Cách in</span><select class="select" name="print_driver">
-              <option value="browser"${s.print_driver !== 'server' ? ' selected' : ''}>Qua trình duyệt (hộp thoại in)</option>
-              <option value="server"${s.print_driver === 'server' ? ' selected' : ''}>Gửi thẳng tới máy in (đang phát triển)</option>
-            </select></label>
-            <label class="field full"><span>Địa chỉ máy in</span><input class="input" name="printer_address" value="${esc(s.printer_address)}" placeholder="vd: 192.168.1.50:9100 — dùng khi kết nối máy in trực tiếp">
-              <span class="field-hint">Để sẵn cho tính năng in trực tiếp. Hiện tại hãy dùng “Qua trình duyệt” và chọn máy in trong hộp thoại in.</span></label>
+            <div class="field"><span>Máy in trên thiết bị này</span>
+              <div class="row"><span id="printer-now" class="grow small"></span><button class="btn btn-sm" type="button" id="printer-setup">Cài đặt máy in</button></div>
+              <span class="field-hint">Kết nối qua WiFi/LAN, Bluetooth, cáp USB hoặc cổng COM. Mỗi máy tính / điện thoại cài riêng.</span></div>
           </div>
           <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn btn-primary">Lưu cài đặt</button></div>
         </form>
@@ -99,6 +98,13 @@ export function render(el) {
   });
   preview();
   $('#qr-add', el).onclick = () => openQr(null);
+  const showPrinter = () => {
+    const c = getConfig();
+    const detail = c.type === 'network' ? (c.host ? ` · ${c.host}:${c.port || 9100}` : ' · chưa nhập IP') : ['bluetooth', 'usb', 'serial'].includes(c.type) ? ` · ${c.deviceName || 'chưa chọn thiết bị'}` : '';
+    $('#printer-now', el).innerHTML = `<b>${esc(PRINTER_TYPES[c.type].short)}</b><span class="muted">${esc(detail)}</span>`;
+  };
+  showPrinter();
+  $('#printer-setup', el).onclick = () => openPrinterSetup(showPrinter);
   $('#bk-excel', el).onclick = exportAll;
   $('#user-add', el).onclick = () => openUser(null);
   renderUsers();

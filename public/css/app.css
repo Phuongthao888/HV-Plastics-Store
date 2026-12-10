@@ -419,3 +419,17 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   .manual-form .grow { flex: 1 1 calc(100% - 110px); }
   .manual-form .input:not(.grow) { flex: 1 1 60px; }
 }
+
+/* ---------- máy in ---------- */
+.pr-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.pr-type { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; background: var(--surface); }
+.pr-type input { position: absolute; opacity: 0; pointer-events: none; }
+.pr-type:hover { background: var(--hover); }
+.pr-type.active { border-color: var(--primary); box-shadow: 0 0 0 2px var(--focus); }
+.pr-type.off { opacity: .7; }
+.pr-type .badge { align-self: flex-start; margin-top: 4px; }
+.pr-hint { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text-2); }
+.pr-device { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 8px 10px; }
+.printer-chip { max-width: 160px; color: var(--text-2); }
+.printer-chip svg { flex-shrink: 0; }
+.text-ok { color: var(--ok); }

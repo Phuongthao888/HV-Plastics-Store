@@ -30,7 +30,7 @@ const STAFF_ROUTES = new Set([
   'POST /api/login', 'POST /api/logout', 'POST /api/undo/:token', 'GET /api/me', 'GET /api/bootstrap', 'GET /api/sync', 'POST /api/sync',
   'GET /api/products', 'GET /api/products/:id/moves', 'GET /api/columns', 'GET /api/qr', 'GET /api/settings',
   'GET /api/orders', 'POST /api/orders', 'POST /api/orders/status', 'GET /api/orders/:id', 'PUT /api/orders/:id',
-  'POST /api/orders/:id/payments', 'POST /api/orders/:id/printed', 'POST /api/orders/:id/print', 'GET /api/orders/:id/receipt.txt',
+  'POST /api/orders/:id/payments', 'POST /api/orders/:id/printed', 'POST /api/printer/raw', 'POST /api/printer/ping', 'GET /api/orders/:id/receipt.txt',
   'GET /api/customers', 'POST /api/customers', 'GET /api/customers/:id', 'PUT /api/customers/:id',
   'GET /api/debts', 'GET /api/debts/orders', 'POST /api/debts/collect',
 ]);
@@ -178,12 +178,6 @@ route('DELETE', '/api/orders/:id/payments/:pid', ({ params }) => {
   return { ...order, undo: offerUndo('Xóa lần thu tiền', () => db.restoreOrderPayments(snap)) };
 });
 route('POST', '/api/orders/:id/printed', ({ params }) => db.markPrinted(params.id));
-route('POST', '/api/orders/:id/print', async ({ params }) => {
-  const o = db.getOrder(params.id);
-  if (!o) throw db.httpError(404, 'Không tìm thấy đơn hàng');
-  await printer.send(o, db.getSettings());
-  return db.markPrinted(o.id);
-});
 route('GET', '/api/orders/:id/receipt.txt', ({ params, res }) => {
   const o = db.getOrder(params.id);
   if (!o) throw db.httpError(404, 'Không tìm thấy đơn hàng');
@@ -272,8 +266,15 @@ route('POST', '/api/restore/:token', ({ params }) => {
   return result;
 });
 
+// Máy in WiFi / LAN: nhận lệnh ESC/POS từ trình duyệt và chuyển tới IP:cổng của máy in.
+route('POST', '/api/printer/raw', ({ body, query }) => {
+  if (!body.length) throw db.httpError(400, 'Không có dữ liệu in');
+  return printer.sendRaw(query.host, query.port, body);
+}, { raw: true, max: 8 * 1024 * 1024 });
+route('POST', '/api/printer/ping', ({ body }) => printer.sendRaw(body.host, body.port, null));
+
 // Các API ghi nhưng không đổi dữ liệu, không cần đồng bộ lên Google Sheet.
-const NO_SYNC = new Set(['/api/login', '/api/logout', '/api/sync', '/api/products/usage', '/api/restore/upload']);
+const NO_SYNC = new Set(['/api/login', '/api/logout', '/api/sync', '/api/products/usage', '/api/restore/upload', '/api/printer/raw', '/api/printer/ping']);
 
 // ---------- máy chủ ----------
 const server = http.createServer(async (req, res) => {

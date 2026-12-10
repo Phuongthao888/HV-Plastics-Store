@@ -1,30 +1,280 @@
-// Dịch vụ in hóa đơn. Mọi nơi trong ứng dụng in qua `printOrder()`, nên khi kết nối máy in thật
-// chỉ cần chọn driver "server" trong Cài đặt và hiện thực `src/printer.js` phía máy chủ.
+// Dịch vụ in hóa đơn. Mọi nơi trong ứng dụng in qua `printOrder()`.
+// Cấu hình máy in lưu riêng trên từng thiết bị (localStorage), vì mỗi máy tính / điện thoại có thể nối máy in khác nhau:
+//   browser   — hộp thoại in của trình duyệt (máy in đã cài driver trên máy).
+//   network   — máy in WiFi / LAN: máy chủ gửi lệnh ESC/POS tới IP:cổng (thường 9100).
+//   bluetooth — máy in Bluetooth BLE, qua Web Bluetooth (Chrome / Edge trên Android, Windows, macOS).
+//   usb       — máy in cắm cáp USB, qua WebUSB (Chrome / Edge).
+//   serial    — cổng COM: cáp USB-Serial / RS232, hoặc máy in Bluetooth thường đã ghép đôi (hiện thành cổng COM), qua Web Serial.
 import { api } from './api.js';
 import { store } from './store.js';
 import { renderInvoice } from './invoice.js';
-import { toast } from './utils.js';
+import { toast, confirmBox } from './utils.js';
+import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor } from './escpos.js';
 
 const PAGE_SIZE = { '80mm': '80mm auto', '58mm': '58mm auto', A5: 'A5' };
+const KEY = 'hv-printer';
 
-const drivers = {
-  // In qua hộp thoại in của trình duyệt (chọn máy in nhiệt / máy in thường tại đó).
-  async browser(order) {
-    await printHtml(renderInvoice(order), store.settings.paper);
-    return api.post(`/api/orders/${order.id}/printed`);
-  },
-  // Gửi lệnh in cho máy chủ — máy chủ nói chuyện trực tiếp với máy in (sẽ phát triển sau).
-  async server(order) {
-    return api.post(`/api/orders/${order.id}/print`);
+export const PRINTER_TYPES = {
+  browser: { label: 'Qua trình duyệt (hộp thoại in)', short: 'Trình duyệt' },
+  network: { label: 'WiFi / mạng LAN (địa chỉ IP)', short: 'WiFi / LAN' },
+  bluetooth: { label: 'Bluetooth (BLE)', short: 'Bluetooth' },
+  usb: { label: 'Cáp USB', short: 'Cáp USB' },
+  serial: { label: 'Cổng COM (cáp Serial / Bluetooth đã ghép đôi)', short: 'Cổng COM' },
+};
+
+const DEFAULTS = { type: 'browser', host: '', port: 9100, baud: 9600, mode: 'image', cut: true, copies: 1, width: 'auto', device: '', fallback: true };
+
+/** Cấu hình máy in của thiết bị này. Lần đầu lấy theo cài đặt cũ trên máy chủ (nếu có). */
+export function getConfig() {
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { /* bỏ qua */ }
+  if (!c) {
+    const s = store.settings || {};
+    const [host, port] = String(s.printer_address || '').split(':');
+    c = s.print_driver === 'server' && host ? { type: 'network', host, port: Number(port) || 9100 } : {};
+  }
+  return { ...DEFAULTS, ...c };
+}
+
+export function saveConfig(patch) {
+  const c = { ...getConfig(), ...patch };
+  localStorage.setItem(KEY, JSON.stringify(c));
+  return c;
+}
+
+export function support() {
+  return {
+    bluetooth: Boolean(navigator.bluetooth),
+    usb: Boolean(navigator.usb),
+    serial: Boolean(navigator.serial),
+    secure: window.isSecureContext,
+  };
+}
+
+const widthOf = (c) => (c.width === '58' ? 384 : c.width === '80' ? 576 : dotsFor(store.settings.paper));
+
+// ---------- các kiểu kết nối ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const network = {
+  async send(bytes, c) {
+    if (!c.host) throw new Error('Chưa nhập địa chỉ IP máy in. Vào Cài đặt › Máy in.');
+    const res = await fetch(`/api/printer/raw?host=${encodeURIComponent(c.host)}&port=${encodeURIComponent(c.port || 9100)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Lỗi máy chủ (${res.status})`);
   },
 };
 
+// Các dịch vụ BLE hay gặp trên máy in nhiệt giá rẻ (Xprinter, Goojprt, MTP, PeriPage, Phomemo…).
+const BLE_SERVICES = [
+  '000018f0-0000-1000-8000-00805f9b34fb',
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+  '0000ff00-0000-1000-8000-00805f9b34fb',
+  '0000ffe0-0000-1000-8000-00805f9b34fb',
+  '0000fee7-0000-1000-8000-00805f9b34fb',
+  '0000ae30-0000-1000-8000-00805f9b34fb',
+  '0000af30-0000-1000-8000-00805f9b34fb',
+  '0000ff12-0000-1000-8000-00805f9b34fb',
+];
+
+const bluetooth = {
+  device: null,
+  char: null,
+  async pick() {
+    if (!navigator.bluetooth) throw new Error('Trình duyệt này không hỗ trợ Bluetooth. Dùng Chrome hoặc Edge (Android, Windows, macOS); iPhone/iPad không hỗ trợ.');
+    const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+    this.device = device;
+    this.char = null;
+    return { device: device.id, deviceName: device.name || 'Máy in Bluetooth' };
+  },
+  async find(c) {
+    if (this.device) return this.device;
+    // Trình duyệt mới cho lấy lại thiết bị đã cấp quyền mà không cần hỏi lại.
+    if (navigator.bluetooth?.getDevices) {
+      const list = await navigator.bluetooth.getDevices();
+      const d = list.find((x) => x.id === c.device);
+      if (d) { this.device = d; return d; }
+    }
+    await this.pick();
+    return this.device;
+  },
+  async characteristic(c) {
+    const device = await this.find(c);
+    if (this.char && device.gatt.connected) return this.char;
+    const server = await device.gatt.connect();
+    const services = await server.getPrimaryServices();
+    for (const svc of services) {
+      for (const ch of await svc.getCharacteristics()) {
+        if (ch.properties.writeWithoutResponse || ch.properties.write) { this.char = ch; return ch; }
+      }
+    }
+    throw new Error('Không tìm thấy kênh in trên thiết bị Bluetooth này. Có thể đây không phải máy in BLE: thử kiểu “Cổng COM”.');
+  },
+  async send(bytes, c) {
+    const ch = await this.characteristic(c);
+    const fast = ch.properties.writeWithoutResponse && ch.writeValueWithoutResponse;
+    const size = fast ? 180 : 100;
+    for (let i = 0; i < bytes.length; i += size) {
+      const part = bytes.slice(i, i + size);
+      if (fast) { await ch.writeValueWithoutResponse(part); if ((i / size) % 20 === 19) await sleep(20); }
+      else await ch.writeValue(part);
+    }
+  },
+  forget() { try { this.device?.gatt?.disconnect(); } catch { /* bỏ qua */ } this.device = null; this.char = null; },
+};
+
+// Hãng máy in hay gặp, dùng thêm khi máy in không khai báo lớp "printer" trong USB.
+const USB_FILTERS = [{ classCode: 7 }, ...[0x0416, 0x04b8, 0x0483, 0x0fe6, 0x1fc9, 0x28e9, 0x6868, 0x154f, 0x0dd4, 0x1504, 0x20d1, 0x1a86].map((vendorId) => ({ vendorId }))];
+const usbKey = (d) => `${d.vendorId}:${d.productId}:${d.serialNumber || ''}`;
+
+const usb = {
+  device: null,
+  out: null,
+  async pick() {
+    if (!navigator.usb) throw new Error('Trình duyệt này không hỗ trợ USB. Dùng Chrome hoặc Edge trên máy tính / Android.');
+    const d = await navigator.usb.requestDevice({ filters: USB_FILTERS });
+    this.device = d;
+    this.out = null;
+    return { device: usbKey(d), deviceName: [d.manufacturerName, d.productName].filter(Boolean).join(' ') || 'Máy in USB' };
+  },
+  async find(c) {
+    if (this.device) return this.device;
+    const list = await navigator.usb.getDevices();
+    this.device = list.find((d) => usbKey(d) === c.device) || list[0] || null;
+    if (!this.device) await this.pick();
+    return this.device;
+  },
+  async endpoint(c) {
+    const d = await this.find(c);
+    if (this.out && d.opened) return this.out;
+    try {
+      if (!d.opened) await d.open();
+      if (!d.configuration) await d.selectConfiguration(1);
+      const ifaces = [...d.configuration.interfaces].sort((a, b) => (b.alternate.interfaceClass === 7) - (a.alternate.interfaceClass === 7));
+      for (const itf of ifaces) {
+        const ep = itf.alternate.endpoints.find((e) => e.direction === 'out' && e.type === 'bulk');
+        if (!ep) continue;
+        await d.claimInterface(itf.interfaceNumber);
+        this.out = ep.endpointNumber;
+        return this.out;
+      }
+    } catch (e) {
+      throw new Error(`Không mở được máy in USB (${e.message}). Trên Windows, nếu đã cài driver máy in thì dùng kiểu “Cổng COM” hoặc “Qua trình duyệt”.`);
+    }
+    throw new Error('Thiết bị USB này không có cổng gửi dữ liệu in.');
+  },
+  async send(bytes, c) {
+    const ep = await this.endpoint(c);
+    for (let i = 0; i < bytes.length; i += 16384) await this.device.transferOut(ep, bytes.slice(i, i + 16384));
+  },
+  forget() { this.device = null; this.out = null; },
+};
+
+const serialKey = (p) => { const i = p.getInfo(); return i.bluetoothServiceClassId ? `bt:${i.bluetoothServiceClassId}` : `${i.usbVendorId || 0}:${i.usbProductId || 0}`; };
+
+const serial = {
+  port: null,
+  async pick() {
+    if (!navigator.serial) throw new Error('Trình duyệt này không hỗ trợ cổng COM. Dùng Chrome hoặc Edge trên máy tính.');
+    const p = await navigator.serial.requestPort();
+    this.port = p;
+    const i = p.getInfo();
+    return { device: serialKey(p), deviceName: i.bluetoothServiceClassId ? 'Máy in Bluetooth (cổng COM)' : i.usbVendorId ? `Cổng COM USB ${i.usbVendorId.toString(16)}:${(i.usbProductId || 0).toString(16)}` : 'Cổng COM' };
+  },
+  async find(c) {
+    if (this.port) return this.port;
+    const list = await navigator.serial.getPorts();
+    this.port = list.find((p) => serialKey(p) === c.device) || list[0] || null;
+    if (!this.port) await this.pick();
+    return this.port;
+  },
+  async send(bytes, c) {
+    const p = await this.find(c);
+    if (!p.writable) {
+      try { await p.open({ baudRate: Number(c.baud) || 9600 }); } catch (e) { throw new Error(`Không mở được cổng COM (${e.message}). Cổng có thể đang bị phần mềm khác dùng.`); }
+    }
+    const w = p.writable.getWriter();
+    try { await w.write(bytes); } finally { w.releaseLock(); }
+  },
+  forget() { this.port = null; },
+};
+
+const TRANSPORTS = { network, bluetooth, usb, serial };
+
+/** Chọn thiết bị (mở hộp chọn của trình duyệt). Trả về { device, deviceName } để lưu. */
+export async function pickDevice(type) {
+  const t = TRANSPORTS[type];
+  if (!t?.pick) return {};
+  return t.pick();
+}
+
+export function forgetDevice(type) { TRANSPORTS[type]?.forget?.(); }
+
+export async function sendRaw(bytes, c = getConfig()) {
+  const t = TRANSPORTS[c.type];
+  if (!t) throw new Error('Kiểu kết nối này không gửi lệnh trực tiếp');
+  await t.send(bytes, c);
+}
+
+/** In trang thử với cấu hình đang chọn (chưa cần lưu). */
+export async function printTest(c = getConfig()) {
+  const label = PRINTER_TYPES[c.type]?.short || c.type;
+  if (c.type === 'browser') {
+    const canvas = testCanvas(store.settings, label, widthOf(c));
+    return printDocument(`<img src="${canvas.toDataURL()}" style="width:100%">`, { size: PAGE_SIZE[store.settings.paper] || PAGE_SIZE['80mm'], margin: '2mm', title: 'In thử' });
+  }
+  const body = c.mode === 'text' ? testTextBytes(store.settings, label) : rasterBytes(testCanvas(store.settings, label, widthOf(c)));
+  await sendRaw(wrapJob(body, { cut: c.cut, copies: 1 }), c);
+}
+
+// ---------- in hóa đơn ----------
+async function printViaBrowser(order) {
+  await printHtml(renderInvoice(order), store.settings.paper);
+  return api.post(`/api/orders/${order.id}/printed`);
+}
+
 export async function printOrder(order) {
-  const driver = drivers[store.settings.print_driver] || drivers.browser;
+  const c = getConfig();
+  let bytes = null;
+  const done = async () => {
+    toast(`Đã gửi hóa đơn ${order.code} tới máy in`);
+    return api.post(`/api/orders/${order.id}/printed`);
+  };
   try {
-    const updated = await driver(order);
-    return updated;
+    if (c.type === 'browser' || !TRANSPORTS[c.type]) return await printViaBrowser(order);
+    bytes = await orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies: c.copies, width: widthOf(c) });
+    await sendRaw(bytes, c);
+    return await done();
   } catch (e) {
+    // Người dùng đóng hộp chọn thiết bị: không báo lỗi.
+    if (e?.name === 'NotFoundError' && /cancel|chọn|selected/i.test(e.message)) return null;
+    // Trình duyệt chỉ cho mở hộp chọn thiết bị ngay sau một cú bấm: hỏi lại để có cú bấm mới.
+    if (e?.name === 'SecurityError' && bytes && c.type !== 'network') {
+      const again = await confirmBox(`Cần kết nối lại máy in ${PRINTER_TYPES[c.type].short} để in hóa đơn ${order.code}.`, {
+        title: 'Kết nối máy in', okLabel: 'Kết nối & in', cancelLabel: 'Bỏ qua',
+      });
+      if (!again) return null;
+      try {
+        const picked = await pickDevice(c.type);
+        const next = saveConfig(picked);
+        await sendRaw(bytes, next);
+        return await done();
+      } catch (err) {
+        if (err?.name !== 'NotFoundError') toast(err.message, 'error');
+        return null;
+      }
+    }
+    if (c.type !== 'browser' && c.fallback) {
+      const ok = await confirmBox(`Không in được qua ${PRINTER_TYPES[c.type].short}: ${e.message}`, {
+        title: 'Lỗi máy in', okLabel: 'In qua trình duyệt', cancelLabel: 'Bỏ qua',
+        note: 'Kiểm tra máy in đã bật, còn giấy và đang kết nối. Có thể đổi cách in ở Cài đặt › Máy in hoặc nút máy in trên màn Bán hàng.',
+      });
+      if (ok) { try { return await printViaBrowser(order); } catch (err) { toast(err.message, 'error'); } }
+      return null;
+    }
     toast(e.message, 'error');
     return null;
   }

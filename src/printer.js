@@ -1,7 +1,7 @@
 'use strict';
-// Điểm nối máy in. Hiện tại trình duyệt tự in (driver "browser").
-// Khi triển khai máy in thật (máy in nhiệt ESC/POS qua mạng LAN/USB), chỉ cần hiện thực hàm `send()`
-// bên dưới — phần dựng nội dung hóa đơn dạng văn bản đã sẵn sàng ở `buildReceiptText()`.
+const net = require('node:net');
+// Máy in phía máy chủ: hóa đơn dạng văn bản (receipt.txt) và chuyển tiếp lệnh in tới máy in WiFi / LAN.
+// Kết nối Bluetooth, cáp USB, cổng COM do trình duyệt làm trực tiếp (public/js/printer.js).
 
 const METHOD_LABEL = { cash: 'Tiền mặt', transfer: 'Chuyển khoản', debt: 'Công nợ' };
 
@@ -61,12 +61,53 @@ function buildReceiptText(order, settings, width = settings.paper === '58mm' ? 3
   return out.join('\n') + '\n';
 }
 
-// TODO(máy in): kết nối máy in thực tế tại đây, ví dụ gửi lệnh ESC/POS qua TCP cổng 9100
-// tới `settings.printer_address`. Ảnh QR (order.qr.image) cần chuyển sang raster ESC/POS.
-async function send(/* order, settings */) {
-  const err = new Error('Chưa kết nối máy in trực tiếp. Hãy chọn "In qua trình duyệt" trong Cài đặt, chức năng in trực tiếp sẽ được bổ sung sau.');
-  err.status = 501;
-  throw err;
+// ---------- máy in WiFi / LAN ----------
+// Trình duyệt không mở được kết nối TCP, nên máy chủ chuyển tiếp lệnh ESC/POS (đã dựng sẵn ở trình duyệt) tới máy in.
+// Chỉ cho phép địa chỉ IP trong mạng nội bộ để máy chủ không bị dùng gửi dữ liệu ra ngoài.
+const PRIVATE = [/^10\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./, /^169\.254\./, /^127\./];
+function checkTarget(host, port) {
+  host = String(host || '').trim();
+  port = Number(port) || 9100;
+  if (!net.isIPv4(host)) throw httpError(400, 'Địa chỉ máy in phải là IP dạng 192.168.x.x');
+  if (!PRIVATE.some((re) => re.test(host))) throw httpError(400, 'Chỉ in được tới máy in trong mạng nội bộ (192.168.x.x, 10.x.x.x, 172.16–31.x.x)');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw httpError(400, 'Cổng máy in không hợp lệ');
+  return { host, port };
 }
 
-module.exports = { buildReceiptText, send };
+function httpError(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
+
+const NET_ERRORS = {
+  ECONNREFUSED: 'Máy in từ chối kết nối: kiểm tra đúng IP và cổng (thường là 9100).',
+  EHOSTUNREACH: 'Không tìm thấy máy in trong mạng: kiểm tra máy in đã bật và cùng mạng WiFi với máy chủ.',
+  ENETUNREACH: 'Máy chủ không ở cùng mạng với máy in.',
+  ETIMEDOUT: 'Hết thời gian chờ máy in: kiểm tra máy in đã bật và cùng mạng.',
+};
+
+/** Gửi dữ liệu thô tới máy in mạng. data rỗng = chỉ thử kết nối. */
+function sendRaw(host, port, data) {
+  const t = checkTarget(host, port);
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection({ host: t.host, port: t.port });
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      sock.destroy();
+      if (!err) return resolve({ ok: true, bytes: data ? data.length : 0 });
+      const code = err.code || (err.message === 'timeout' ? 'ETIMEDOUT' : '');
+      reject(httpError(502, NET_ERRORS[code] || `Không gửi được tới máy in ${t.host}:${t.port} (${err.message})`));
+    };
+    sock.setTimeout(8000, () => finish(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
+    sock.on('error', finish);
+    sock.on('connect', () => {
+      if (!data || !data.length) return finish();
+      sock.end(data, () => setTimeout(() => finish(), 300));
+    });
+  });
+}
+
+module.exports = { buildReceiptText, sendRaw };
