@@ -82,7 +82,7 @@ Lưu ý:
 2. Trên Render: *New → Blueprint*, chọn repo (dùng [render.yaml](render.yaml)).
 3. Điền `APP_PASSWORD`, `GOOGLE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON` khi được hỏi.
 
-Máy chủ từ chối khởi động trên Render nếu thiếu `APP_PASSWORD` hoặc thiếu nơi lưu dữ liệu bền vững. Gói Free tự ngủ sau 15 phút không dùng, lần mở sau chờ khoảng 1 phút; trước khi ngủ ứng dụng ghi nốt dữ liệu lên Sheet. In hóa đơn trên Render dùng cách *Qua trình duyệt*, *Bluetooth* hoặc *Cáp USB* (không dùng được *WiFi / LAN*).
+Máy chủ từ chối khởi động trên Render nếu thiếu `APP_PASSWORD` hoặc thiếu nơi lưu dữ liệu bền vững. Gói Free tự ngủ sau 15 phút không dùng, lần mở sau chờ khoảng 1 phút; trước khi ngủ ứng dụng ghi nốt dữ liệu lên Sheet. In hóa đơn trên Render: xem mục *In khi deploy trên Render*.
 
 ## Khách hàng
 
@@ -105,7 +105,7 @@ Mở **Cài đặt → In hóa đơn → Cài đặt máy in**, hoặc bấm nú
 | Kiểu kết nối | Dùng khi | Yêu cầu |
 |---|---|---|
 | Qua trình duyệt | Máy in đã cài driver trên máy (cáp, WiFi hay Bluetooth đều được) | Mọi trình duyệt; bấm thêm "In" trong hộp thoại |
-| WiFi / LAN | Máy in nhiệt có cổng LAN/WiFi (ESC/POS, cổng 9100) | Máy chủ ứng dụng chạy trong cùng mạng với máy in (start.bat trên máy ở cửa hàng). Bản trên Render không in qua mạng nội bộ được |
+| WiFi / LAN | Máy in nhiệt có cổng LAN/WiFi (ESC/POS, cổng 9100) | Chạy bằng start.bat trên máy ở cửa hàng: in thẳng. Chạy trên Render: cần **Cầu nối in** (bên dưới) |
 | Bluetooth (BLE) | Máy in nhiệt cầm tay Bluetooth | Chrome / Edge trên Android, Windows, macOS. iPhone/iPad không hỗ trợ |
 | Cáp USB | Máy in cắm USB vào chính thiết bị | Chrome / Edge. Trên Windows nếu đã cài driver máy in thì trình duyệt có thể không mở được: dùng "Cổng COM" hoặc "Qua trình duyệt" |
 | Cổng COM | Cáp USB có cổng COM ảo, RS232, hoặc máy in Bluetooth đời cũ đã ghép đôi trong Windows | Chrome / Edge trên máy tính |
@@ -114,7 +114,18 @@ Mở **Cài đặt → In hóa đơn → Cài đặt máy in**, hoặc bấm nú
 - **Chế độ ảnh** (mặc định): hóa đơn được vẽ thành ảnh rồi gửi lệnh ESC/POS, in được tiếng Việt có dấu và mã QR trên mọi máy in nhiệt. **Chế độ chữ không dấu** dành cho máy in không in được ảnh.
 - Có nút **Kiểm tra kết nối** (WiFi/LAN) và **In thử**. Khi in lỗi, ứng dụng hỏi có in qua trình duyệt không.
 - Máy chủ chỉ chuyển lệnh in tới địa chỉ IP trong mạng nội bộ (192.168.x.x, 10.x.x.x, 172.16–31.x.x).
-- Phiếu chốt ngày và bảng kê công nợ vẫn in qua trình duyệt.
+- Hóa đơn và **phiếu chốt ngày** in thẳng ra máy in theo cách kết nối đã chọn. Bảng kê công nợ (A4) vẫn in qua trình duyệt.
+
+### In khi deploy trên Render
+
+- **Bluetooth, Cáp USB, Cổng COM**: dùng được ngay, vì Render chạy HTTPS và trình duyệt nói chuyện trực tiếp với máy in.
+- **WiFi / LAN**: máy chủ trên Internet không với tới mạng nội bộ của cửa hàng, nên cần **Cầu nối in**: một chương trình nhỏ chạy trên một máy tính Windows ở cửa hàng (cùng mạng với máy in). Nó hỏi máy chủ liên tục để nhận lệnh in rồi chuyển tới máy in; chỉ kết nối đi ra nên không cần mở cổng router, và mọi thiết bị (kể cả iPhone) đều in được.
+  1. Cài [Node.js](https://nodejs.org) bản LTS trên máy tính đó.
+  2. Chủ cửa hàng vào **Cài đặt → Cầu nối in → Tải Cầu nối in (.zip)**. Gói đã có sẵn địa chỉ máy chủ và mã bí mật.
+  3. Giải nén, bấm đúp `Chay cau noi in.bat`. Thấy "Đã kết nối máy chủ" là xong. Muốn tự chạy khi bật máy: tạo lối tắt tới file .bat trong thư mục `shell:startup`.
+  4. Trên máy bán hàng chọn kiểu **WiFi / LAN**, nhập IP máy in, bấm **In thử**.
+- Cầu nối in hỏi máy chủ mỗi 25 giây nên dịch vụ Render gói Free sẽ không ngủ khi máy tính cầu nối đang bật (vẫn trong hạn 750 giờ/tháng của gói Free cho một dịch vụ).
+- Lộ file `config.json`: bấm **Tạo mã mới** rồi tải lại gói. Mã nằm trong dữ liệu ứng dụng (đồng bộ lên Google Sheet), không cần đặt biến môi trường.
 
 ## Cấu trúc
 
@@ -127,6 +138,8 @@ src/db.js            Lược đồ SQLite, cột động, đơn hàng, tồn kho
 src/printer.js       Hóa đơn dạng văn bản + chuyển tiếp lệnh in tới máy in WiFi/LAN
 public/js/escpos.js  Dựng lệnh ESC/POS (ảnh raster / chữ không dấu)
 public/js/printer.js In hóa đơn: trình duyệt, WiFi/LAN, Bluetooth, USB, cổng COM
+src/agent.js         Hàng đợi lệnh in cho Cầu nối in (khi chạy trên Render)
+print-agent/         Chương trình Cầu nối in chạy trên máy ở cửa hàng
 public/              Giao diện (HTML/CSS/JS module, không cần build), login.html
   js/views/          Tổng quan, Bán hàng, Thanh toán, Sản phẩm, Import Excel, Cài đặt
 data/store.db        Dữ liệu (tự tạo, không đưa lên git)
