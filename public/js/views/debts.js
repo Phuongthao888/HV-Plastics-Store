@@ -160,7 +160,7 @@ function renderPanel() {
     }).join('')}</div>
     <div class="debt-foot">
       <div class="grow"><div class="small muted">Đã chọn ${sel.length}/${orders.length} đơn</div><div class="bold">${fmtMoney(selDue)}</div></div>
-      <button class="btn" type="button" data-statement ${sel.length ? '' : 'disabled'} title="In A4, tải ảnh hoặc sao chép ảnh bảng kê các đơn đã chọn để gửi khách">Bảng kê</button>
+      <button class="btn" type="button" data-statement ${sel.length ? '' : 'disabled'} title="In ra máy in bill, tải ảnh hoặc sao chép ảnh bảng kê các đơn đã chọn để gửi khách">Bảng kê</button>
       <button class="btn btn-primary" type="button" data-collect ${sel.length ? '' : 'disabled'}>Thu nợ</button>
     </div>`;
   panel.onchange = (e) => {

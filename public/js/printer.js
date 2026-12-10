@@ -298,6 +298,24 @@ export async function printSlip({ label, rows, html, title }) {
   });
 }
 
+/** Bản HTML (invoice.css) của phiếu dạng dòng, dùng để xem trước và in qua trình duyệt. */
+export function rowsHtml(rows, paper = store.settings.paper) {
+  const e = (v) => String(v ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const st = (r) => [r.bold && 'font-weight:700', r.italic && 'font-style:italic', r.small && 'font-size:.92em'].filter(Boolean).join(';');
+  const body = rows.map((r) => {
+    if (r.t === 'title') return `<div class="${r.big ? 'inv-store' : 'inv-title'} inv-center">${e(r.a)}</div>`;
+    if (r.t === 'center') return `<div class="inv-center" style="${st(r)}">${e(r.a)}</div>`;
+    if (r.t === 'head') return `<div class="cl-head">${e(r.a)}</div>`;
+    if (r.t === 'lr') return `<div class="inv-row" style="${st(r)}${r.big ? ';font-size:1.2em' : ''}"><span>${e(r.a)}</span><span class="nowrap">${e(r.b)}</span></div>`;
+    if (r.t === 'text') return `<div style="${st(r)}">${e(r.a)}</div>`;
+    if (r.t === 'sep') return '<div class="inv-sep"></div>';
+    if (r.t === 'img') return r.src ? `<div class="inv-qr"><img src="${e(r.src)}" alt=""></div>` : '';
+    if (r.t === 'sign') return `<div class="closing-sign">${r.a.map((x) => `<div>${e(x)}</div>`).join('')}</div>`;
+    return '';
+  }).join('');
+  return `<div class="invoice slip paper-${e(paper === '58mm' ? '58mm' : '80mm')}">${body}</div>`;
+}
+
 // Khổ cuộn giấy nhiệt: bề rộng giấy và bề rộng in được (576 / 384 điểm ở 203 dpi).
 const ROLL = { '80mm': { paper: 80, print: 72 }, '58mm': { paper: 58, print: 48 } };
 

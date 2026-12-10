@@ -1,7 +1,7 @@
-// Bảng kê công nợ của một khách: xem trước, in khổ A4, tải ảnh PNG hoặc sao chép ảnh để gửi Zalo.
+// Bảng kê công nợ của một khách: xem trước, in ra máy in bill (giấy cuộn), tải ảnh PNG hoặc sao chép ảnh để gửi Zalo.
 import { esc, fmtDate, toast, modal, download, numberToWords, dueOf } from './utils.js';
 import { store } from './store.js';
-import { printDocument } from './printer.js';
+import { printSlip, rowsHtml } from './printer.js';
 
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
 
@@ -17,7 +17,7 @@ function defaultQr() {
   return store.qr.find((q) => q.is_default) || store.qr[0] || null;
 }
 
-/** HTML bảng kê (dùng invoice.css) cho xem trước và in A4. */
+/** HTML bảng kê (dùng invoice.css) cho xem trước, giống ảnh gửi Zalo. */
 function renderHtml(c, orders, { items, qr }) {
   const s = store.settings;
   const totalDue = orders.reduce((t, o) => t + dueOf(o), 0);
@@ -187,6 +187,43 @@ async function toCanvas(c, orders, opts) {
 
 const toBlob = (canvas) => new Promise((r) => canvas.toBlob(r, 'image/png'));
 
+/** Bảng kê dạng dòng để in ra máy in bill (giấy cuộn 80mm / 58mm). */
+async function slipRows(c, orders, { items, qr }) {
+  const s = store.settings;
+  const totalDue = orders.reduce((t, o) => t + dueOf(o), 0);
+  const totalAll = orders.reduce((t, o) => t + (Number(o.total) || 0), 0);
+  const paid = orders.reduce((t, o) => t + (Number(o.paid_amount) || 0), 0);
+  const rows = [{ t: 'title', a: String(s.store_name || '').toUpperCase(), big: true }];
+  if (s.store_address) rows.push({ t: 'center', a: s.store_address });
+  if (s.store_phone) rows.push({ t: 'center', a: 'ĐT: ' + s.store_phone });
+  rows.push({ t: 'title', a: 'BẢNG KÊ CÔNG NỢ' }, { t: 'center', a: 'Ngày lập: ' + todayText() }, { t: 'sep' },
+    { t: 'text', a: 'Khách hàng: ' + c.name, bold: true });
+  if (c.phone) rows.push({ t: 'text', a: 'SĐT: ' + c.phone });
+  if (c.address) rows.push({ t: 'text', a: 'Địa chỉ: ' + c.address });
+  rows.push({ t: 'sep' });
+  orders.forEach((o, i) => {
+    rows.push({ t: 'lr', a: `${i + 1}. ${o.code} · ${fmtDate(o.created_at, false)}`, b: money(dueOf(o)), bold: true });
+    if (Number(o.paid_amount) > 0) rows.push({ t: 'text', a: `Tổng ${money(o.total)} · đã trả ${money(o.paid_amount)}`, small: true });
+    if (items && (o.items || []).length) rows.push({ t: 'text', a: itemsText(o), small: true, italic: true });
+  });
+  rows.push({ t: 'sep' },
+    { t: 'lr', a: `Cộng ${orders.length} đơn`, b: money(totalAll) },
+    { t: 'lr', a: 'Đã trả', b: money(paid) },
+    { t: 'lr', a: 'TỔNG CÒN NỢ', b: money(totalDue) + ' đ', bold: true, big: true },
+    { t: 'text', a: numberToWords(totalDue), italic: true, small: true });
+  if (qr) {
+    rows.push({ t: 'sep' }, { t: 'center', a: 'QUÉT MÃ ĐỂ CHUYỂN KHOẢN', bold: true });
+    const img = await loadImage(qr.image);
+    if (img) rows.push({ t: 'img', img, src: qr.image, frac: 0.62 });
+    if (qr.bank) rows.push({ t: 'center', a: 'Ngân hàng: ' + qr.bank });
+    if (qr.account_no) rows.push({ t: 'center', a: 'STK: ' + qr.account_no, bold: true });
+    if (qr.account_name) rows.push({ t: 'center', a: 'Chủ TK: ' + qr.account_name });
+    rows.push({ t: 'center', a: 'Nội dung: ' + transferNote(c), bold: true });
+  }
+  rows.push({ t: 'sep' }, { t: 'center', a: `Quý khách vui lòng đối chiếu và báo lại nếu có sai sót. ${s.invoice_footer || ''}`.trim(), italic: true, small: true });
+  return rows;
+}
+
 function fileName(c) {
   const slug = String(c.name || 'khach').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return `bang-ke-cong-no-${slug}-${new Date().toISOString().slice(0, 10)}`;
@@ -240,8 +277,9 @@ export function openStatement(c, orders) {
         },
       },
       {
-        label: 'In A4', cls: 'btn-primary', onClick: async () => {
-          await printDocument(renderHtml(c, orders, opts), { size: 'A4', margin: '12mm', title: 'Bảng kê công nợ - ' + c.name });
+        label: 'In bill', cls: 'btn-primary', onClick: async () => {
+          const rows = await slipRows(c, orders, opts);
+          await printSlip({ label: 'bảng kê công nợ', rows, html: rowsHtml(rows), title: 'Bảng kê công nợ - ' + c.name });
           return false;
         },
       },

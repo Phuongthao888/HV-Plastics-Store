@@ -326,7 +326,8 @@ export function testTextBytes(settings, label) {
 }
 
 // ---------- phiếu dạng dòng (phiếu chốt ngày…) ----------
-// rows: [{ t: 'title'|'center'|'head'|'lr'|'text'|'sep'|'sign', a, b, bold, big }]
+// rows: [{ t: 'title'|'center'|'head'|'lr'|'text'|'sep'|'sign'|'img', a, b, bold, big, italic, small, img }]
+// 'img': ảnh đã tải sẵn (HTMLImageElement) ở r.img, vd mã QR; chế độ chữ bỏ qua ảnh.
 export function slipCanvas(rows, width) {
   return paintCanvas(width, (ctx, w) => {
     const p = pen(ctx, w);
@@ -334,10 +335,11 @@ export function slipCanvas(rows, width) {
     ctx.fillStyle = '#000'; ctx.strokeStyle = '#000';
     for (const r of rows) {
       if (r.t === 'title') p.text(r.a, { size: r.big ? 1.4 : 1.25, bold: true, align: 'center' });
-      else if (r.t === 'center') p.text(r.a, { align: 'center', bold: r.bold });
+      else if (r.t === 'center') p.text(r.a, { align: 'center', bold: r.bold, italic: r.italic, size: r.small ? 0.9 : 1 });
       else if (r.t === 'head') { p.gap(2); p.text(r.a, { bold: true }); }
       else if (r.t === 'lr') p.lr(r.a, r.b, { bold: r.bold, size: r.big ? 1.2 : 1 });
-      else if (r.t === 'text') p.text(r.a, { bold: r.bold });
+      else if (r.t === 'text') p.text(r.a, { bold: r.bold, italic: r.italic, size: r.small ? 0.9 : 1 });
+      else if (r.t === 'img') p.image(r.img, r.frac || 0.6);
       else if (r.t === 'sep') p.sep();
       else if (r.t === 'sign') {
         ctx.font = `700 ${Math.round(23 * p.k)}px Arial, sans-serif`;
