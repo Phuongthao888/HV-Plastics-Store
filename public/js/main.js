@@ -2,6 +2,7 @@ import { $, $$, esc, toast } from './utils.js';
 import { store } from './store.js';
 import { api } from './api.js';
 import { apply as applyTheme, toggleMode } from './theme.js';
+import { initMobile } from './mobile.js';
 import * as dashboard from './views/dashboard.js';
 import * as order from './views/order.js';
 import * as payments from './views/payments.js';
@@ -60,6 +61,7 @@ window.addEventListener('unhandledrejection', (e) => { toast(e.reason?.message |
 
 (async function start() {
   initTheme();
+  initMobile();
   try {
     await store.load();
   } catch (e) {
