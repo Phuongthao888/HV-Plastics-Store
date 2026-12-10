@@ -11,7 +11,6 @@ import { renderInvoice } from './invoice.js';
 import { toast, confirmBox } from './utils.js';
 import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor, slipCanvas, slipTextBytes } from './escpos.js';
 
-const PAGE_SIZE = { '80mm': '80mm auto', '58mm': '58mm auto', A5: 'A5' };
 const KEY = 'hv-printer';
 
 export const PRINTER_TYPES = {
@@ -224,7 +223,7 @@ export async function printTest(c = getConfig()) {
   const label = PRINTER_TYPES[c.type]?.short || c.type;
   if (c.type === 'browser') {
     const canvas = testCanvas(store.settings, label, widthOf(c));
-    return printDocument(`<img src="${canvas.toDataURL()}" style="width:100%">`, { size: PAGE_SIZE[store.settings.paper] || PAGE_SIZE['80mm'], margin: '2mm', title: 'In thử' });
+    return printDocument(`<img src="${canvas.toDataURL()}" style="width:100%;display:block">`, { title: 'In thử' });
   }
   const body = c.mode === 'text' ? testTextBytes(store.settings, label) : rasterBytes(testCanvas(store.settings, label, widthOf(c)));
   await sendRaw(wrapJob(body, { cut: c.cut, copies: 1 }), c);
@@ -282,7 +281,7 @@ export function printOrder(order) {
     label: `hóa đơn ${order.code}`,
     makeBytes: (c) => orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies: c.copies, width: widthOf(c) }),
     viaBrowser: async () => {
-      await printHtml(renderInvoice(order), store.settings.paper);
+      await printDocument(renderInvoice(order));
       return api.post(`/api/orders/${order.id}/printed`);
     },
     onDone: () => api.post(`/api/orders/${order.id}/printed`),
@@ -294,33 +293,40 @@ export async function printSlip({ label, rows, html, title }) {
   return runJob({
     label,
     makeBytes: (c) => wrapJob(c.mode === 'text' ? slipTextBytes(rows, store.settings.paper) : rasterBytes(slipCanvas(rows, widthOf(c))), { cut: c.cut, copies: 1 }),
-    viaBrowser: async () => { await printHtml(html, store.settings.paper, title); return true; },
+    viaBrowser: async () => { await printDocument(html, { title }); return true; },
     onDone: () => true,
   });
 }
 
-function printHtml(html, paper = '80mm', title) {
-  return printDocument(html, { size: PAGE_SIZE[paper] || PAGE_SIZE['80mm'], margin: paper === 'A5' ? '10mm' : '2mm', ...(title ? { title } : {}) });
-}
+// Khổ cuộn giấy nhiệt: bề rộng giấy và bề rộng in được (576 / 384 điểm ở 203 dpi).
+const ROLL = { '80mm': { paper: 80, print: 72 }, '58mm': { paper: 58, print: 48 } };
 
-/** In một đoạn HTML (dùng invoice.css) qua hộp thoại in, trong iframe ẩn. size/margin: giá trị @page. */
-export function printDocument(html, { size = 'A4', margin = '12mm', title = 'Hóa đơn' } = {}) {
+/**
+ * In một đoạn HTML (dùng invoice.css) ra máy in cuộn qua hộp thoại in của trình duyệt, trong iframe ẩn.
+ * Trang in rộng đúng khổ cuộn và dài đúng bằng nội dung, để máy in nhiệt không đẩy giấy trắng hay ngắt trang.
+ */
+export function printDocument(html, { title = 'Hóa đơn', paper = store.settings.paper } = {}) {
+  const roll = ROLL[paper] || ROLL['80mm'];
   return new Promise((resolve) => {
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    frame.style.cssText = `position:fixed;left:-200mm;top:0;width:${roll.paper}mm;height:10px;border:0;visibility:hidden`;
     document.body.appendChild(frame);
     const doc = frame.contentDocument;
     doc.open();
     doc.write(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${title.replace(/</g, '&lt;')}</title>
       <link rel="stylesheet" href="/css/invoice.css">
-      <style>@page { size: ${size}; margin: ${margin}; }
-      html, body { margin: 0; background: #fff; } .invoice { box-shadow: none; }</style>
+      <style>html, body { margin: 0; padding: 0; background: #fff; }
+      body > * { width: ${roll.print}mm !important; max-width: none !important; margin: 0 auto !important; box-sizing: border-box; }
+      .invoice { box-shadow: none; padding: 2mm 0 4mm !important; }</style>
+      <style data-page>@page { size: ${roll.paper}mm 297mm; margin: 0; }</style>
       </head><body>${html}</body></html>`);
     doc.close();
 
     const go = () => {
       const win = frame.contentWindow;
+      const h = Math.ceil((doc.documentElement.scrollHeight * 25.4) / 96) + 2;
+      doc.querySelector('style[data-page]').textContent = `@page { size: ${roll.paper}mm ${Math.max(h, 30)}mm; margin: 0; }`;
       // Giữ iframe tới khi in xong (trình duyệt di động in bất đồng bộ); không chờ afterprint để khỏi treo giao diện.
       const cleanup = () => setTimeout(() => frame.remove(), 500);
       win.addEventListener('afterprint', cleanup, { once: true });
