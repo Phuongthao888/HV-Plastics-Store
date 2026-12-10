@@ -61,3 +61,5 @@
 .slip .inv-store + .inv-title { margin-top: 4px; }
 .closing-slip .bold { font-weight: 700; }
 .closing-sign { display: flex; justify-content: space-around; text-align: center; font-weight: 600; padding: 4px 0 48px; }
+.inv-table td.inv-indent { padding-left: 12px; }
+.invoice [hidden] { display: none !important; }

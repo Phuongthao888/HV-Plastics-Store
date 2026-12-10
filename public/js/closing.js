@@ -3,6 +3,7 @@ import { $, esc, fmtMoney, fmtDate, today, toast, modal, parseNum, moneyInput, M
 import { api } from './api.js';
 import { store } from './store.js';
 import { printSlip } from './printer.js';
+import { paperClass, paperStyle } from './paper.js';
 
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
 
@@ -14,7 +15,7 @@ function slipHtml(d, counted) {
   const diff = counted === null ? null : counted - c.cash;
   const now = new Date();
   const p = (n) => String(n).padStart(2, '0');
-  return `<div class="invoice paper-${esc(s.paper || '80mm')} closing-slip">
+  return `<div class="invoice ${paperClass(s)} closing-slip" style="${paperStyle(s)}">
     <div class="inv-center">
       <div class="inv-store">${esc(s.store_name || '')}</div>
       <div class="inv-title">PHIẾU CHỐT NGÀY</div>

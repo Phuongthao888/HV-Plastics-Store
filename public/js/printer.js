@@ -10,6 +10,7 @@ import { store } from './store.js';
 import { renderInvoice } from './invoice.js';
 import { toast, confirmBox } from './utils.js';
 import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor, slipCanvas, slipTextBytes } from './escpos.js';
+import { paperSpec, paperClass, paperStyle } from './paper.js';
 
 const KEY = 'hv-printer';
 
@@ -50,7 +51,8 @@ export function support() {
   };
 }
 
-const widthOf = (c) => (c.width === '58' ? 384 : c.width === '80' ? 576 : dotsFor(store.settings.paper));
+const widthOf = (c) => (c.width === '58' ? 384 : c.width === '80' ? 576 : dotsFor(store.settings));
+const feedOf = () => Math.max(0, Math.min(12, Number(store.settings.inv_feed ?? 4) || 0));
 
 // ---------- các kiểu kết nối ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -277,14 +279,15 @@ async function runJob(job) {
 
 // ---------- in hóa đơn ----------
 export function printOrder(order) {
+  const mark = () => (order.id ? api.post(`/api/orders/${order.id}/printed`) : true); // bill mẫu: không có id
   return runJob({
     label: `hóa đơn ${order.code}`,
-    makeBytes: (c) => orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies: c.copies, width: widthOf(c) }),
+    makeBytes: (c) => orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies: c.copies, width: widthOf(c), feed: feedOf() }),
     viaBrowser: async () => {
       await printDocument(renderInvoice(order));
-      return api.post(`/api/orders/${order.id}/printed`);
+      return mark();
     },
-    onDone: () => api.post(`/api/orders/${order.id}/printed`),
+    onDone: mark,
   });
 }
 
@@ -292,14 +295,14 @@ export function printOrder(order) {
 export async function printSlip({ label, rows, html, title }) {
   return runJob({
     label,
-    makeBytes: (c) => wrapJob(c.mode === 'text' ? slipTextBytes(rows, store.settings.paper) : rasterBytes(slipCanvas(rows, widthOf(c))), { cut: c.cut, copies: 1 }),
+    makeBytes: (c) => wrapJob(c.mode === 'text' ? slipTextBytes(rows, store.settings) : rasterBytes(slipCanvas(rows, widthOf(c), paperSpec(store.settings).scale)), { cut: c.cut, copies: 1, feed: feedOf() }),
     viaBrowser: async () => { await printDocument(html, { title }); return true; },
     onDone: () => true,
   });
 }
 
 /** Bản HTML (invoice.css) của phiếu dạng dòng, dùng để xem trước và in qua trình duyệt. */
-export function rowsHtml(rows, paper = store.settings.paper) {
+export function rowsHtml(rows, settings = store.settings) {
   const e = (v) => String(v ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const st = (r) => [r.bold && 'font-weight:700', r.italic && 'font-style:italic', r.small && 'font-size:.92em'].filter(Boolean).join(';');
   const body = rows.map((r) => {
@@ -313,18 +316,16 @@ export function rowsHtml(rows, paper = store.settings.paper) {
     if (r.t === 'sign') return `<div class="closing-sign">${r.a.map((x) => `<div>${e(x)}</div>`).join('')}</div>`;
     return '';
   }).join('');
-  return `<div class="invoice slip paper-${e(paper === '58mm' ? '58mm' : '80mm')}">${body}</div>`;
+  return `<div class="invoice slip ${paperClass(settings)}" style="${paperStyle(settings)}">${body}</div>`;
 }
 
-// Khổ cuộn giấy nhiệt: bề rộng giấy và bề rộng in được (576 / 384 điểm ở 203 dpi).
-const ROLL = { '80mm': { paper: 80, print: 72 }, '58mm': { paper: 58, print: 48 } };
 
 /**
  * In một đoạn HTML (dùng invoice.css) ra máy in cuộn qua hộp thoại in của trình duyệt, trong iframe ẩn.
  * Trang in rộng đúng khổ cuộn và dài đúng bằng nội dung, để máy in nhiệt không đẩy giấy trắng hay ngắt trang.
  */
-export function printDocument(html, { title = 'Hóa đơn', paper = store.settings.paper } = {}) {
-  const roll = ROLL[paper] || ROLL['80mm'];
+export function printDocument(html, { title = 'Hóa đơn', settings = store.settings } = {}) {
+  const roll = paperSpec(settings);
   return new Promise((resolve) => {
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');

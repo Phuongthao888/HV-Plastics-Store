@@ -1,6 +1,7 @@
 // Dựng hóa đơn HTML — dùng chung cho xem trước khi tạo đơn, xem lại đơn và bản in.
 import { esc, fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
 import { store } from './store.js';
+import { paperClass, paperStyle, shows } from './paper.js';
 
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
 
@@ -13,14 +14,20 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
   const items = order.items || [];
   const total = order.total ?? items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
   const totalQty = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
-  const paper = settings.paper || '80mm';
+  const show = (key) => shows(settings, key);
+  const unitOf = (it) => (show('inv_show_unit') && it.unit ? ` <span class="inv-unit">(${esc(it.unit)})</span>` : '');
+  const lines = settings.inv_layout === 'lines';
 
   const rows = items.length
     ? items.map((it, i) => {
       const amount = Math.round((Number(it.qty) || 0) * (Number(it.price) || 0));
+      if (!editable && lines) {
+        return `<tr class="inv-name-row"><td colspan="4"><b>${esc(it.name)}</b>${unitOf(it)}</td></tr>
+        <tr><td class="inv-indent" colspan="3">${fmtNum(it.qty)} × ${money(it.price)}</td><td class="r">${money(amount)}</td></tr>`;
+      }
       if (!editable) {
         return `<tr>
-          <td>${esc(it.name)}${it.unit ? ` <span class="inv-unit">(${esc(it.unit)})</span>` : ''}</td>
+          <td>${esc(it.name)}${unitOf(it)}</td>
           <td class="c">${fmtNum(it.qty)}</td>
           <td class="r">${money(it.price)}</td>
           <td class="r">${money(amount)}</td>
@@ -54,37 +61,37 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
   const partial = order.status === 'unpaid' && paid > 0;
   const due = Math.max(0, total - paid);
   const statusText = order.status === 'paid' ? 'ĐÃ THANH TOÁN' : partial ? 'ĐÃ TRẢ MỘT PHẦN' : 'CHƯA THANH TOÁN';
-  const statusLine = order.method !== 'debt' && order.status
+  const statusLine = order.method !== 'debt' && order.status && show('inv_show_status')
     ? `<div class="inv-row"><span>Trạng thái:</span><span class="inv-status">${statusText}</span></div>` : '';
   const paidLines = partial
     ? `<div class="inv-row"><span>Đã trả:</span><span>${money(paid)} đ</span></div>
       <div class="inv-row inv-due"><span>Còn lại:</span><span>${money(due)} đ</span></div>` : '';
 
-  return `<div class="invoice paper-${esc(paper)}">
+  return `<div class="invoice ${paperClass(settings)}" style="${paperStyle(settings)}">
     <div class="inv-center">
       <div class="inv-store">${esc(settings.store_name || '')}</div>
-      ${settings.store_address ? `<div>${esc(settings.store_address)}</div>` : ''}
-      ${settings.store_phone ? `<div>ĐT: ${esc(settings.store_phone)}</div>` : ''}
+      ${settings.store_address && show('inv_show_address') ? `<div>${esc(settings.store_address)}</div>` : ''}
+      ${settings.store_phone && show('inv_show_phone') ? `<div>ĐT: ${esc(settings.store_phone)}</div>` : ''}
       <div class="inv-title">${esc(settings.invoice_title || 'HÓA ĐƠN BÁN HÀNG')}</div>
     </div>
     <div class="inv-meta" style="margin-top:6px"><span>Số: <b>${esc(order.code || '(chưa lưu)')}</b></span><span>${esc(fmtDate(order.created_at) || fmtDate(nowStr()))}</span></div>
-    ${order.customer_name ? `<div>Khách hàng: <b>${esc(order.customer_name)}</b></div>` : ''}
-    ${order.customer_phone ? `<div>SĐT: ${esc(order.customer_phone)}</div>` : ''}
-    ${order.customer_address ? `<div>Địa chỉ: ${esc(order.customer_address)}</div>` : ''}
+    ${(editable || show('inv_show_customer')) && order.customer_name ? `<div>Khách hàng: <b>${esc(order.customer_name)}</b></div>` : ''}
+    ${(editable || show('inv_show_customer')) && order.customer_phone ? `<div>SĐT: ${esc(order.customer_phone)}</div>` : ''}
+    ${(editable || show('inv_show_customer')) && order.customer_address ? `<div>Địa chỉ: ${esc(order.customer_address)}</div>` : ''}
     <div class="inv-sep"></div>
     <table class="inv-table">
-      <thead><tr><th>Sản phẩm</th><th class="c">SL</th><th class="r">Đơn giá</th><th class="r">T.Tiền</th>${editable ? '<th></th>' : ''}</tr></thead>
+      ${!editable && lines ? '' : `<thead><tr><th>Sản phẩm</th><th class="c">SL</th><th class="r">Đơn giá</th><th class="r">T.Tiền</th>${editable ? '<th></th>' : ''}</tr></thead>`}
       <tbody>${rows}</tbody>
     </table>
     <div class="inv-sep"></div>
-    <div class="inv-row"><span>Tổng số lượng:</span><span data-qty>${fmtNum(totalQty)}</span></div>
+    <div class="inv-row"${editable || show('inv_show_qty') ? '' : ' hidden'}><span>Tổng số lượng:</span><span data-qty>${fmtNum(totalQty)}</span></div>
     <div class="inv-total"><span>TỔNG CỘNG</span><span data-total>${money(total)} đ</span></div>
-    <div class="inv-words" data-words>${esc(numberToWords(total))}</div>
+    <div class="inv-words" data-words${editable || show('inv_show_words') ? '' : ' hidden'}>${esc(numberToWords(total))}</div>
     ${paidLines}
     <div class="inv-sep"></div>
     <div class="inv-row"><span>Thanh toán:</span><b>${esc(METHODS[order.method] || '')}</b></div>
     ${statusLine}
-    ${qr ? `<div class="inv-qr">
+    ${qr && show('inv_show_qr') ? `<div class="inv-qr">
       <div><b>QUÉT MÃ ĐỂ CHUYỂN KHOẢN</b></div>
       ${qr.image ? `<img src="${esc(qr.image)}" alt="QR ${esc(qr.label)}">` : ''}
       ${qr.bank ? `<div>Ngân hàng: <b>${esc(qr.bank)}</b></div>` : ''}

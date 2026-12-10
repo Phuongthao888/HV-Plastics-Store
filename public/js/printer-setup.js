@@ -2,6 +2,7 @@
 import { $, $$, esc, toast, modal } from './utils.js';
 import { api } from './api.js';
 import { store } from './store.js';
+import { paperSpec } from './paper.js';
 import { PRINTER_TYPES, getConfig, saveConfig, support, pickDevice, forgetDevice, printTest } from './printer.js';
 
 const ICON = '<svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>';
@@ -33,7 +34,7 @@ export function openPrinterSetup(onSaved) {
     const direct = c.type !== 'browser';
     const hasDevice = ['bluetooth', 'usb', 'serial'].includes(c.type);
     body.innerHTML = `
-      <div class="small muted">Cài đặt này lưu riêng trên thiết bị đang dùng (máy tính, điện thoại…). Khổ giấy lấy theo Cài đặt › In hóa đơn (${esc(store.settings.paper || '80mm')}).</div>
+      <div class="small muted">Cài đặt này lưu riêng trên thiết bị đang dùng (máy tính, điện thoại…). Khổ giấy và mẫu bill lấy theo Cài đặt › Mẫu bill &amp; khổ giấy (${esc(paperSpec(store.settings).label)}).</div>
       <div class="field"><span>Kiểu kết nối</span>
         <div class="pr-types">${Object.entries(PRINTER_TYPES).map(([k, v]) => {
           const off = unsupported(k, sup);
@@ -70,7 +71,7 @@ export function openPrinterSetup(onSaved) {
             <option value="image"${c.mode !== 'text' ? ' selected' : ''}>Ảnh — có dấu tiếng Việt, in được mã QR</option>
             <option value="text"${c.mode === 'text' ? ' selected' : ''}>Chữ không dấu — nhanh, cho máy in đời cũ</option></select></label>
           <label class="field"><span>Bề rộng in</span><select class="select" data-k="width">
-            <option value="auto"${c.width === 'auto' ? ' selected' : ''}>Theo khổ giấy (${store.settings.paper === '58mm' ? '58' : '80'}mm)</option>
+            <option value="auto"${c.width === 'auto' ? ' selected' : ''}>Theo khổ giấy trong Cài đặt (${esc(paperSpec(store.settings).label)})</option>
             <option value="80"${c.width === '80' ? ' selected' : ''}>80mm (576 điểm)</option>
             <option value="58"${c.width === '58' ? ' selected' : ''}>58mm (384 điểm)</option></select></label>
           <label class="field"><span>Số liên mỗi lần in</span><select class="select" data-k="copies">

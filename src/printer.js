@@ -31,7 +31,14 @@ function lr(left, right, width) {
 }
 
 // Hóa đơn dạng văn bản thuần, rộng `width` ký tự (80mm ≈ 48, 58mm ≈ 32).
-function buildReceiptText(order, settings, width = settings.paper === '58mm' ? 32 : 48) {
+function receiptCols(s) {
+  if (s.paper === '58mm') return 32;
+  if (s.paper !== 'custom') return 48;
+  const print = Math.min(Number(s.paper_width) || 80, Math.max(30, Number(s.print_width) || 72));
+  return Math.max(20, Math.floor((Math.floor(print) * 8) / 12));
+}
+
+function buildReceiptText(order, settings, width = receiptCols(settings)) {
   const line = '-'.repeat(width);
   const out = [];
   out.push(center(settings.store_name || '', width));

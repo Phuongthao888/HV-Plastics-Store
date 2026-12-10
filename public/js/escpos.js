@@ -3,13 +3,14 @@
 //   và mã QR trên mọi máy in ESC/POS, không phụ thuộc bảng mã của máy.
 // - Chế độ chữ: gửi văn bản bỏ dấu, nhanh hơn, dùng khi máy in không in được ảnh.
 import { fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
+import { paperSpec, shows } from './paper.js';
 
 const ESC = 0x1b;
 const GS = 0x1d;
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
 
-/** Số điểm ảnh theo chiều ngang của đầu in (203 dpi): 80mm → 576, 58mm → 384. */
-export const dotsFor = (paper) => (paper === '58mm' ? 384 : 576);
+/** Số điểm ảnh theo chiều ngang của đầu in (203 dpi) theo khổ giấy trong cài đặt: 80mm → 576, 58mm → 384. */
+export const dotsFor = (settings) => paperSpec(settings).dots;
 
 // ---------- nội dung hóa đơn (dùng chung cho ảnh và chữ) ----------
 function receiptModel(order, settings) {
@@ -38,10 +39,10 @@ function loadImage(src) {
 }
 
 /** Bút vẽ theo dòng trên canvas khổ giấy nhiệt. Trả về chiều cao đã dùng. */
-function pen(ctx, width) {
+function pen(ctx, width, scale = 1) {
   const k = width / 576;
   const pad = Math.round(8 * k);
-  const base = Math.round(23 * k);
+  const base = Math.round(23 * k * scale);
   let y = Math.round(6 * k);
   const font = (size = 1, bold = false, italic = false) => `${italic ? 'italic ' : ''}${bold ? '700' : '400'} ${Math.round(base * size)}px Arial, "Helvetica Neue", sans-serif`;
   const lineH = (size) => Math.round(base * size * 1.3);
@@ -85,6 +86,31 @@ function pen(ctx, width) {
         y += lineH(size);
       });
     },
+    /** Dòng bảng: cột đầu (tên) tự xuống dòng, các cột sau canh phải. cols: [{ w: bề rộng theo 576 }] */
+    cells(first, rest, widths, { bold = false, size = 1 } = {}) {
+      ctx.font = font(size, bold);
+      ctx.textBaseline = 'top';
+      const ws = widths.map((w) => Math.round(w * k));
+      const firstW = width - pad * 2 - ws.reduce((a, b) => a + b, 0);
+      const lines = wrap(first, firstW - 6 * k);
+      lines.forEach((line, i) => {
+        ctx.fillText(line, pad, y);
+        if (i === 0) {
+          let x = pad + firstW;
+          rest.forEach((t, j) => {
+            x += ws[j];
+            const tw = ctx.measureText(String(t)).width;
+            ctx.fillText(String(t), x - tw, y);
+          });
+        }
+        y += lineH(size);
+      });
+    },
+    rule() {
+      y += Math.round(2 * k);
+      ctx.fillRect(pad, y, width - pad * 2, Math.max(1, Math.round(2 * k)));
+      y += Math.round(6 * k);
+    },
     sep() {
       y += Math.round(5 * k);
       ctx.save();
@@ -118,38 +144,50 @@ function pen(ctx, width) {
 
 function drawReceipt(ctx, width, order, m, qrImg) {
   const s = m.settings;
-  const p = pen(ctx, width);
+  const spec = paperSpec(s);
+  const p = pen(ctx, width, spec.scale);
+  const show = (key) => shows(s, key);
+  const unit = (it) => (show('inv_show_unit') && it.unit ? ` (${it.unit})` : '');
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.fillStyle = '#000';
   ctx.strokeStyle = '#000';
   p.text(String(s.store_name || '').toUpperCase(), { size: 1.4, bold: true, align: 'center' });
-  p.text(s.store_address, { align: 'center' });
-  if (s.store_phone) p.text('ĐT: ' + s.store_phone, { align: 'center' });
+  if (show('inv_show_address')) p.text(s.store_address, { align: 'center' });
+  if (s.store_phone && show('inv_show_phone')) p.text('ĐT: ' + s.store_phone, { align: 'center' });
   p.gap(6);
   p.text(s.invoice_title || 'HÓA ĐƠN BÁN HÀNG', { size: 1.25, bold: true, align: 'center' });
   p.gap(4);
   p.lr('Số: ' + (order.code || ''), fmtDate(order.created_at) || '');
-  if (order.customer_name) p.text('Khách hàng: ' + order.customer_name, { bold: true });
-  if (order.customer_phone) p.text('SĐT: ' + order.customer_phone);
-  if (order.customer_address) p.text('Địa chỉ: ' + order.customer_address);
-  p.sep();
-  for (const it of m.items) {
-    p.text(it.name + (it.unit ? ` (${it.unit})` : ''), { bold: true });
-    p.lr(`${fmtNum(it.qty)} x ${money(it.price)}`, money(it.amount), { indent: 20 * p.k });
+  if (show('inv_show_customer')) {
+    if (order.customer_name) p.text('Khách hàng: ' + order.customer_name, { bold: true });
+    if (order.customer_phone) p.text('SĐT: ' + order.customer_phone);
+    if (order.customer_address) p.text('Địa chỉ: ' + order.customer_address);
   }
   p.sep();
-  p.lr('Tổng số lượng:', fmtNum(m.totalQty));
+  if (s.inv_layout === 'lines') {
+    for (const it of m.items) {
+      p.text(it.name + unit(it), { bold: true });
+      p.lr(`${fmtNum(it.qty)} x ${money(it.price)}`, money(it.amount), { indent: 20 * p.k });
+    }
+  } else {
+    const W = [64, 116, 128];
+    p.cells('Sản phẩm', ['SL', 'Đơn giá', 'T.Tiền'], W, { bold: true, size: 0.9 });
+    p.rule();
+    for (const it of m.items) p.cells(it.name + unit(it), [fmtNum(it.qty), money(it.price), money(it.amount)], W);
+  }
+  p.sep();
+  if (show('inv_show_qty')) p.lr('Tổng số lượng:', fmtNum(m.totalQty));
   p.lr('TỔNG CỘNG', money(m.total) + ' đ', { size: 1.35, bold: true });
-  p.text(numberToWords(m.total), { italic: true, size: 0.9 });
+  if (show('inv_show_words')) p.text(numberToWords(m.total), { italic: true, size: 0.9 });
   if (m.partial) {
     p.lr('Đã trả:', money(m.paid) + ' đ');
     p.lr('Còn lại:', money(m.due) + ' đ', { bold: true });
   }
   p.sep();
   p.lr('Thanh toán:', METHODS[order.method] || '', { bold: true });
-  if (order.method !== 'debt' && order.status) { p.gap(4); p.box(m.statusText, { size: 1.05 }); }
-  if (m.qr) {
+  if (order.method !== 'debt' && order.status && show('inv_show_status')) { p.gap(4); p.box(m.statusText, { size: 1.05 }); }
+  if (m.qr && show('inv_show_qr')) {
     p.gap(4);
     p.text('QUÉT MÃ ĐỂ CHUYỂN KHOẢN', { bold: true, align: 'center' });
     p.image(qrImg, 0.62);
@@ -182,7 +220,7 @@ export function paintCanvas(width, draw) {
   return out;
 }
 
-export async function receiptCanvas(order, settings, width = dotsFor(settings.paper)) {
+export async function receiptCanvas(order, settings, width = dotsFor(settings)) {
   const m = receiptModel(order, settings);
   const qrImg = await loadImage(m.qr?.image);
   return paintCanvas(width, (ctx, w) => drawReceipt(ctx, w, order, m, qrImg));
@@ -220,7 +258,9 @@ export const stripAccents = (s) => String(s ?? '').normalize('NFD').replace(/[̀
 
 function textBytes(order, settings) {
   const m = receiptModel(order, settings);
-  const W = settings.paper === '58mm' ? 32 : 48;
+  const W = paperSpec(settings).cols;
+  const show = (key) => shows(settings, key);
+  const unit = (it) => (show('inv_show_unit') && it.unit ? ` (${it.unit})` : '');
   const out = [];
   const enc = (s) => { for (const ch of stripAccents(s)) out.push(ch.charCodeAt(0)); };
   const line = (s = '') => { enc(s); out.push(0x0a); };
@@ -234,26 +274,48 @@ function textBytes(order, settings) {
   };
   const sep = () => line('-'.repeat(W));
   align(1); bold(true); big(true); line(settings.store_name || ''); big(false); bold(false);
-  if (settings.store_address) line(settings.store_address);
-  if (settings.store_phone) line('DT: ' + settings.store_phone);
+  if (settings.store_address && show('inv_show_address')) line(settings.store_address);
+  if (settings.store_phone && show('inv_show_phone')) line('DT: ' + settings.store_phone);
   bold(true); line(settings.invoice_title || 'HOA DON BAN HANG'); bold(false);
   align(0);
   lr('So: ' + (order.code || ''), fmtDate(order.created_at) || '');
-  if (order.customer_name) line('Khach: ' + order.customer_name);
-  if (order.customer_phone) line('SDT: ' + order.customer_phone);
-  if (order.customer_address) line('Dia chi: ' + order.customer_address);
-  sep();
-  for (const it of m.items) {
-    line(it.name + (it.unit ? ` (${it.unit})` : ''));
-    lr(`  ${fmtNum(it.qty)} x ${money(it.price)}`, money(it.amount));
+  if (show('inv_show_customer')) {
+    if (order.customer_name) line('Khach: ' + order.customer_name);
+    if (order.customer_phone) line('SDT: ' + order.customer_phone);
+    if (order.customer_address) line('Dia chi: ' + order.customer_address);
   }
   sep();
-  lr('Tong so luong:', fmtNum(m.totalQty));
+  if (settings.inv_layout !== 'lines' && W >= 40) {
+    // Bảng: tên | SL | Đơn giá | T.Tiền; tên dài thì in số ở dòng tên cuối.
+    const cq = 5; const cp = 10; const ca = 11; const cn = W - cq - cp - ca;
+    const row = (n, q, pr, a) => {
+      // Tên xuống dòng theo từ, mỗi dòng tối đa cn - 1 ký tự.
+      const parts = [];
+      let cur = '';
+      for (const w of stripAccents(n).split(/\s+/)) {
+        for (let piece = w; piece;) {
+          const next = cur ? cur + ' ' + piece : piece;
+          if (next.length <= cn - 1) { cur = next; piece = ''; } else if (cur) { parts.push(cur); cur = ''; } else { parts.push(piece.slice(0, cn - 1)); piece = piece.slice(cn - 1); }
+        }
+      }
+      parts.push(cur);
+      parts.forEach((t, i) => line(i === parts.length - 1 ? t.padEnd(cn) + String(q).padStart(cq) + String(pr).padStart(cp) + String(a).padStart(ca) : t));
+    };
+    bold(true); row('San pham', 'SL', 'Don gia', 'T.Tien'); bold(false);
+    for (const it of m.items) row(it.name + unit(it), fmtNum(it.qty), money(it.price), money(it.amount));
+  } else {
+    for (const it of m.items) {
+      line(it.name + unit(it));
+      lr(`  ${fmtNum(it.qty)} x ${money(it.price)}`, money(it.amount));
+    }
+  }
+  sep();
+  if (show('inv_show_qty')) lr('Tong so luong:', fmtNum(m.totalQty));
   bold(true); lr('TONG CONG:', money(m.total) + ' d'); bold(false);
   if (m.partial) { lr('Da tra:', money(m.paid) + ' d'); lr('Con lai:', money(m.due) + ' d'); }
   lr('Thanh toan:', METHODS[order.method] || '');
-  if (order.method !== 'debt' && order.status) lr('Trang thai:', m.statusText);
-  if (m.qr) {
+  if (order.method !== 'debt' && order.status && show('inv_show_status')) lr('Trang thai:', m.statusText);
+  if (m.qr && show('inv_show_qr')) {
     sep();
     if (m.qr.bank) line('Ngan hang: ' + m.qr.bank);
     if (m.qr.account_no) line('STK: ' + m.qr.account_no);
@@ -288,16 +350,16 @@ export function wrapJob(body, { cut = true, copies = 1, feed = 4 } = {}) {
 }
 
 /** Trang in thử: kiểm tra kết nối, chữ có dấu và khổ giấy. */
-export function testCanvas(settings, label, width = dotsFor(settings.paper)) {
+export function testCanvas(settings, label, width = dotsFor(settings)) {
   return paintCanvas(width, (ctx, w) => {
-    const p = pen(ctx, w);
+    const p = pen(ctx, w, paperSpec(settings).scale);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.fillStyle = '#000'; ctx.strokeStyle = '#000';
     p.text('IN THỬ THÀNH CÔNG', { size: 1.4, bold: true, align: 'center' });
     p.text(String(settings.store_name || '').toUpperCase(), { align: 'center', bold: true });
     p.sep();
     p.lr('Kết nối:', label);
-    p.lr('Khổ giấy:', `${settings.paper === '58mm' ? '58' : '80'}mm · ${w} điểm`);
+    p.lr('Khổ giấy:', `${paperSpec(settings).label} · ${w} điểm`);
     p.lr('Thời gian:', new Date().toLocaleString('vi-VN'));
     p.sep();
     p.text('Tiếng Việt có dấu: ăâđêôơư ĂÂĐÊÔƠƯ', {});
@@ -328,9 +390,9 @@ export function testTextBytes(settings, label) {
 // ---------- phiếu dạng dòng (phiếu chốt ngày…) ----------
 // rows: [{ t: 'title'|'center'|'head'|'lr'|'text'|'sep'|'sign'|'img', a, b, bold, big, italic, small, img }]
 // 'img': ảnh đã tải sẵn (HTMLImageElement) ở r.img, vd mã QR; chế độ chữ bỏ qua ảnh.
-export function slipCanvas(rows, width) {
+export function slipCanvas(rows, width, scale = 1) {
   return paintCanvas(width, (ctx, w) => {
-    const p = pen(ctx, w);
+    const p = pen(ctx, w, scale);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.fillStyle = '#000'; ctx.strokeStyle = '#000';
     for (const r of rows) {
@@ -357,8 +419,8 @@ export function slipCanvas(rows, width) {
   });
 }
 
-export function slipTextBytes(rows, paper) {
-  const W = paper === '58mm' ? 32 : 48;
+export function slipTextBytes(rows, settings) {
+  const W = paperSpec(settings).cols;
   const out = [];
   const enc = (s) => { for (const ch of stripAccents(s)) out.push(ch.charCodeAt(0)); };
   const line = (s = '') => { enc(s); out.push(0x0a); };

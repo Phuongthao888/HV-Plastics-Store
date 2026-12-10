@@ -5,15 +5,67 @@ import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
 import { qrCardBody, qrTitle } from '../qr.js';
 import { openPrinterSetup } from '../printer-setup.js';
-import { getConfig, PRINTER_TYPES } from '../printer.js';
+import { getConfig, PRINTER_TYPES, printOrder } from '../printer.js';
+import { PAPERS, FONT_SIZES, SHOW_FLAGS, shows, paperSpec } from '../paper.js';
 import { ACCENTS, MODES, getAccent, getMode, setAccent, setMode } from '../theme.js';
 
 let root = null;
 
-const SAMPLE_ORDER = {
-  code: 'HD000000-001', created_at: '', customer_name: 'Nguyễn Văn A', method: 'cash', status: 'paid',
-  items: [{ name: 'Sản phẩm mẫu', unit: 'cái', qty: 2, price: 15000 }, { name: 'Sản phẩm khác', qty: 1, price: 120000 }],
-};
+/** Đơn mẫu để xem trước và in thử mẫu bill (có QR nếu cửa hàng đã thêm mã QR). */
+function sampleOrder() {
+  const qr = store.qr.find((q) => q.is_default) || store.qr[0] || null;
+  return {
+    code: 'HD000000-001', created_at: nowText(), customer_name: 'Nguyễn Văn A', customer_phone: '0901 234 567',
+    method: qr ? 'transfer' : 'cash', status: 'paid', qr,
+    items: [
+      { name: 'Thau nhựa tròn 40cm', unit: 'cái', qty: 2, price: 35000 },
+      { name: 'Xô nhựa có nắp 10L', unit: 'cái', qty: 1, price: 45000 },
+      { name: 'Rổ nhựa chữ nhật loại lớn có quai xách', unit: 'cái', qty: 3, price: 28000 },
+    ],
+  };
+}
+
+function nowText() {
+  const t = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}:00`;
+}
+
+/** Đọc form cài đặt, ô đánh dấu ẩn/hiện thành '1' / '0'. */
+function formSettings(form) {
+  const out = Object.fromEntries(new FormData(form));
+  for (const [k] of SHOW_FLAGS) out[k] = form.elements[k]?.checked ? '1' : '0';
+  return out;
+}
+
+function templateFields(s) {
+  const spec = paperSpec(s);
+  const opt = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${l}</option>`;
+  return `
+    <div class="card-title" style="margin-top:18px">Mẫu bill &amp; khổ giấy</div>
+    <div class="small muted" style="margin-bottom:10px">Áp dụng cho mọi bản in (hóa đơn, phiếu chốt ngày, bảng kê công nợ) trên mọi thiết bị. Xem trước ở khung bên phải.</div>
+    <div class="form-grid">
+      <label class="field"><span>Khổ giấy cuộn</span><select class="select" name="paper">
+        ${Object.entries(PAPERS).map(([v, p]) => opt(v, v === 'custom' ? 'Tùy chỉnh (nhập số mm)' : `${p.label} (vùng in ${p.print}mm)`, spec.key)).join('')}
+      </select></label>
+      <label class="field"><span>Cỡ chữ</span><select class="select" name="inv_font">
+        ${Object.entries(FONT_SIZES).map(([v, f]) => opt(v, f.label, s.inv_font || 'M')).join('')}
+      </select></label>
+      <label class="field" data-custom><span>Bề rộng cuộn giấy (mm)</span><input class="input" name="paper_width" type="number" min="40" max="120" value="${esc(s.paper_width || 80)}"></label>
+      <label class="field" data-custom><span>Bề rộng vùng in (mm)</span><input class="input" name="print_width" type="number" min="30" max="120" value="${esc(s.print_width || 72)}">
+        <span class="field-hint">Thường nhỏ hơn cuộn giấy 6–10mm (80 → 72, 58 → 48).</span></label>
+      <label class="field"><span>Kiểu danh sách sản phẩm</span><select class="select" name="inv_layout">
+        ${opt('table', 'Bảng: Sản phẩm | SL | Đơn giá | T.Tiền', s.inv_layout || 'table')}
+        ${opt('lines', 'Hai dòng: tên, rồi SL × giá = tiền', s.inv_layout)}
+      </select></label>
+      <label class="field"><span>Đẩy giấy trước khi cắt</span><select class="select" name="inv_feed">
+        ${[0, 1, 2, 3, 4, 5, 6, 8].map((n) => opt(n, n ? `${n} dòng` : 'Không đẩy', s.inv_feed ?? 4)).join('')}
+      </select></label>
+    </div>
+    <div class="field" style="margin-top:10px"><span>Hiện trên bill</span>
+      <div class="inv-flags">${SHOW_FLAGS.map(([k, l]) => `<label class="check"><input type="checkbox" name="${k}" value="1"${shows(s, k) ? ' checked' : ''}> ${l}</label>`).join('')}</div>
+    </div>`;
+}
 
 export function render(el) {
   root = el;
@@ -38,16 +90,15 @@ export function render(el) {
             <label class="field full"><span>Lời chào cuối hóa đơn</span><input class="input" name="invoice_footer" value="${esc(s.invoice_footer)}"></label>
             <label class="field"><span>Ngưỡng cảnh báo sắp hết hàng</span><input class="input" name="low_stock" type="number" min="0" value="${esc(s.low_stock)}"></label>
           </div>
-          <div class="card-title" style="margin-top:18px">In hóa đơn</div>
-          <div class="form-grid">
-            <label class="field"><span>Khổ giấy</span><select class="select" name="paper">
-              ${[['80mm', 'Cuộn giấy nhiệt 80mm'], ['58mm', 'Cuộn giấy nhiệt 58mm']].map(([v, l]) => `<option value="${v}"${s.paper === v ? ' selected' : ''}>${l}</option>`).join('')}
-            </select></label>
-            <div class="field"><span>Máy in trên thiết bị này</span>
+          ${templateFields(s)}
+          <div class="form-grid" style="margin-top:12px">
+            <div class="field full"><span>Máy in trên thiết bị này</span>
               <div class="row"><span id="printer-now" class="grow small"></span><button class="btn btn-sm" type="button" id="printer-setup">Cài đặt máy in</button></div>
               <span class="field-hint">Kết nối qua WiFi/LAN, Bluetooth, cáp USB hoặc cổng COM. Mỗi máy tính / điện thoại cài riêng.</span></div>
           </div>
-          <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn btn-primary">Lưu cài đặt</button></div>
+          <div class="row" style="margin-top:14px"><span class="spacer"></span>
+            <button class="btn" type="button" id="tpl-test">Lưu &amp; in thử bill mẫu</button>
+            <button class="btn btn-primary">Lưu cài đặt</button></div>
         </form>
 
         <div class="card">
@@ -82,25 +133,33 @@ export function render(el) {
         </div>
       </div>
       <div class="card" style="position:sticky;top:16px">
-        <div class="card-title">Xem trước hóa đơn</div>
+        <div class="card-title">Xem trước bill <span class="small muted" id="set-paper"></span></div>
         <div class="paper-preview" id="set-preview"></div>
       </div>
     </div>`;
 
   const form = $('#set-store', el);
   const preview = () => {
-    const tmp = { ...store.settings, ...Object.fromEntries(new FormData(form)) };
-    $('#set-preview', el).innerHTML = renderInvoice(SAMPLE_ORDER, { settings: tmp });
+    const tmp = { ...store.settings, ...formSettings(form) };
+    const spec = paperSpec(tmp);
+    for (const f of $$('[data-custom]', form)) f.hidden = spec.key !== 'custom';
+    $('#set-paper', el).textContent = `· cuộn ${spec.paper}mm, vùng in ${spec.print}mm (${spec.dots} điểm)`;
+    $('#set-preview', el).innerHTML = renderInvoice(sampleOrder(), { settings: tmp });
   };
   form.addEventListener('input', preview);
+  form.addEventListener('change', preview);
+  const save = async () => {
+    store.settings = await api.put('/api/settings', formSettings(form));
+    $('#brand-name').textContent = store.settings.store_name || 'HV PLASTICS';
+  };
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try {
-      store.settings = await api.put('/api/settings', Object.fromEntries(new FormData(form)));
-      $('#brand-name').textContent = store.settings.store_name || 'HV PLASTICS';
-      toast('Đã lưu cài đặt');
-    } catch (err) { toast(err.message, 'error'); }
+    try { await save(); toast('Đã lưu cài đặt'); } catch (err) { toast(err.message, 'error'); }
   });
+  $('#tpl-test', el).onclick = async () => {
+    try { await save(); } catch (err) { return toast(err.message, 'error'); }
+    await printOrder(sampleOrder());
+  };
   preview();
   $('#qr-add', el).onclick = () => openQr(null);
   const showPrinter = () => {

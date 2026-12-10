@@ -134,6 +134,19 @@ const DEFAULT_SETTINGS = {
   invoice_title: 'HÓA ĐƠN BÁN HÀNG',
   invoice_footer: 'Cảm ơn quý khách!',
   paper: '80mm',
+  paper_width: '80', // khổ tùy chỉnh: bề rộng cuộn giấy (mm)
+  print_width: '72', // khổ tùy chỉnh: bề rộng vùng in (mm)
+  inv_font: 'M', // cỡ chữ bill: S / M / L
+  inv_layout: 'table', // danh sách sản phẩm: table (bảng 4 cột) / lines (tên một dòng, SL × giá dòng dưới)
+  inv_feed: '4', // số dòng đẩy giấy trước khi cắt
+  inv_show_address: '1',
+  inv_show_phone: '1',
+  inv_show_customer: '1',
+  inv_show_unit: '1',
+  inv_show_qty: '1',
+  inv_show_words: '1',
+  inv_show_status: '1',
+  inv_show_qr: '1',
   print_driver: 'browser',
   printer_address: '',
   low_stock: '5',
@@ -1272,9 +1285,12 @@ function closing(date) {
 }
 
 // ---------- cài đặt ----------
+const PAPER_KEYS = ['80mm', '58mm', 'custom'];
+
 function getSettings() {
   const out = { ...DEFAULT_SETTINGS };
   for (const r of db.prepare('SELECT key, value FROM settings').all()) if (r.key in DEFAULT_SETTINGS) out[r.key] = r.value ?? '';
+  if (!PAPER_KEYS.includes(out.paper)) out.paper = '80mm'; // chỉ in giấy cuộn (khổ A5 cũ chuyển về 80mm)
   return out;
 }
 
@@ -1283,7 +1299,7 @@ function saveSettings(patch) {
     const stmt = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
     for (const [k, v] of Object.entries(patch || {})) {
       if (!(k in DEFAULT_SETTINGS)) continue;
-      stmt.run(k, k === 'paper' ? (v === '58mm' ? '58mm' : '80mm') : v === null || v === undefined ? '' : String(v));
+      stmt.run(k, k === 'paper' ? (PAPER_KEYS.includes(v) ? v : '80mm') : v === null || v === undefined ? '' : String(v));
     }
   });
   return getSettings();
