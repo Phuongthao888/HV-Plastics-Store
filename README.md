@@ -119,7 +119,8 @@ Mở **Cài đặt → In hóa đơn → Cài đặt máy in**, hoặc bấm nú
 ### In khi deploy trên Render
 
 - **Bluetooth, Cáp USB, Cổng COM**: dùng được ngay, vì Render chạy HTTPS và trình duyệt nói chuyện trực tiếp với máy in.
-- **WiFi / LAN**: máy chủ trên Internet không với tới mạng nội bộ của cửa hàng, nên cần **Cầu nối in**: một chương trình nhỏ chạy trên một máy tính Windows ở cửa hàng (cùng mạng với máy in). Nó hỏi máy chủ liên tục để nhận lệnh in rồi chuyển tới máy in; chỉ kết nối đi ra nên không cần mở cổng router, và mọi thiết bị (kể cả iPhone) đều in được.
+- **Máy in WiFi / LAN / USB đã cài driver trên máy tính Windows, không cần Cầu nối in**: đặt máy in đó làm máy in mặc định của Windows, chọn kiểu **Trình duyệt**, bấm **Tải file tạo lối tắt** trong hộp thoại máy in rồi chạy file `.bat`. File tạo lối tắt *HV Plastics (in thẳng)* trên Desktop, mở Chrome/Edge với `--kiosk-printing` (hồ sơ trình duyệt riêng, lần đầu đăng nhập lại). Mở ứng dụng bằng lối tắt này thì bấm In là in thẳng, không hiện hộp thoại. Chỉ máy tính đó in được; điện thoại thì dùng Bluetooth hoặc Cầu nối in.
+- **WiFi / LAN in từ mọi thiết bị**: máy chủ trên Internet không với tới mạng nội bộ của cửa hàng, nên cần **Cầu nối in**: một chương trình nhỏ chạy trên một máy tính Windows ở cửa hàng (cùng mạng với máy in). Nó hỏi máy chủ liên tục để nhận lệnh in rồi chuyển tới máy in; chỉ kết nối đi ra nên không cần mở cổng router, và mọi thiết bị (kể cả iPhone) đều in được.
   1. Cài [Node.js](https://nodejs.org) bản LTS trên máy tính đó.
   2. Chủ cửa hàng vào **Cài đặt → Cầu nối in → Tải Cầu nối in (.zip)**. Gói đã có sẵn địa chỉ máy chủ và mã bí mật.
   3. Giải nén, bấm đúp `Chay cau noi in.bat`. Thấy "Đã kết nối máy chủ" là xong. Muốn tự chạy khi bật máy: tạo lối tắt tới file .bat trong thư mục `shell:startup`.
