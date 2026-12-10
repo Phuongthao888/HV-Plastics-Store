@@ -32,7 +32,7 @@ const STAFF_ROUTES = new Set([
   'POST /api/login', 'POST /api/logout', 'POST /api/undo/:token', 'GET /api/me', 'GET /api/bootstrap', 'GET /api/sync', 'POST /api/sync',
   'GET /api/products', 'GET /api/products/:id/moves', 'GET /api/columns', 'GET /api/qr', 'GET /api/settings',
   'GET /api/orders', 'POST /api/orders', 'POST /api/orders/status', 'GET /api/orders/:id', 'PUT /api/orders/:id',
-  'POST /api/orders/:id/payments', 'POST /api/orders/:id/printed', 'POST /api/printer/raw', 'POST /api/printer/ping', 'GET /api/printer/agent', 'GET /api/agent/next', 'POST /api/agent/done/:id', 'GET /api/orders/:id/receipt.txt',
+  'POST /api/orders/:id/payments', 'POST /api/orders/:id/printed', 'POST /api/printer/raw', 'POST /api/printer/ping', 'GET /api/printer/agent', 'GET /api/printer/kiosk/download', 'GET /api/agent/next', 'POST /api/agent/done/:id', 'GET /api/orders/:id/receipt.txt',
   'GET /api/customers', 'POST /api/customers', 'GET /api/customers/:id', 'PUT /api/customers/:id',
   'GET /api/debts', 'GET /api/debts/orders', 'POST /api/debts/collect',
 ]);
@@ -325,6 +325,34 @@ route('GET', '/api/printer/agent/download', ({ req, res }) => {
   ]);
   res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="CauNoiIn-HVPlastics.zip"', 'Cache-Control': 'no-store' });
   res.end(zip);
+});
+
+// File .bat tạo lối tắt mở ứng dụng bằng Chrome/Edge với --kiosk-printing:
+// bấm In là in thẳng ra máy in mặc định của Windows, không hiện hộp thoại, không cần Cầu nối in.
+route('GET', '/api/printer/kiosk/download', ({ req, res }) => {
+  const proto = String(req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http')).split(',')[0].trim() === 'https' ? 'https' : 'http';
+  const host = String(req.headers.host || '').replace(/[^A-Za-z0-9.:\-[\]]/g, '');
+  const bat = [
+    '@echo off', 'setlocal', 'title Tao loi tat in thang - HV Plastics',
+    `set "APPURL=${proto}://${host}/"`,
+    'set "SCNAME=HV Plastics (in thang)"',
+    'set "PROFILE=%LOCALAPPDATA%\\HVPlastics\\in-thang"',
+    'set "BROWSER="',
+    'for %%P in ("%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe" "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe") do if not defined BROWSER if exist %%P set "BROWSER=%%~P"',
+    'if not defined BROWSER (echo Khong tim thay Chrome hoac Edge tren may nay. & pause & exit /b 1)',
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "$q=[char]34; $s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath(\'Desktop\')+\'\\\'+$env:SCNAME+\'.lnk\'); $s.TargetPath=$env:BROWSER; $s.Arguments=\'--kiosk-printing --user-data-dir=\'+$q+$env:PROFILE+$q+\' --app=\'+$env:APPURL; $s.IconLocation=$env:BROWSER+\',0\'; $s.Description=\'HV Plastics - in thang ra may in mac dinh\'; $s.Save()"',
+    'if errorlevel 1 (echo Khong tao duoc loi tat. & pause & exit /b 1)',
+    'echo.',
+    'echo Da tao loi tat "%SCNAME%" tren man hinh Desktop.',
+    'echo - Dat may in hoa don lam MAY IN MAC DINH cua Windows (Settings ^> Printers).',
+    'echo - Luon mo ung dung bang loi tat nay: bam In la in thang, khong hien hop thoai.',
+    'echo - Lan dau mo can dang nhap lai.',
+    'echo.',
+    'start "" "%BROWSER%" --kiosk-printing --user-data-dir="%PROFILE%" --app=%APPURL%',
+    'pause', '',
+  ].join('\r\n');
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="Tao loi tat in thang.bat"', 'Cache-Control': 'no-store' });
+  res.end(bat);
 });
 
 // API cho Cầu nối in: xác thực bằng mã cầu nối thay cho đăng nhập.

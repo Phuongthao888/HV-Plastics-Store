@@ -430,6 +430,8 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
 .pr-type .badge { align-self: flex-start; margin-top: 4px; }
 .pr-hint { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text-2); }
 .pr-device { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 8px 10px; }
+.pr-kiosk { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 10px 12px; gap: 6px; }
+.pr-kiosk .agent-steps { margin: 0; }
 .printer-chip { max-width: 160px; color: var(--text-2); }
 .printer-chip svg { flex-shrink: 0; }
 .text-ok { color: var(--ok); }
