@@ -9,7 +9,7 @@ import { api } from './api.js';
 import { store } from './store.js';
 import { renderInvoice } from './invoice.js';
 import { toast, confirmBox } from './utils.js';
-import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor } from './escpos.js';
+import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor, slipCanvas, slipTextBytes } from './escpos.js';
 
 const PAGE_SIZE = { '80mm': '80mm auto', '58mm': '58mm auto', A5: 'A5' };
 const KEY = 'hv-printer';
@@ -230,38 +230,34 @@ export async function printTest(c = getConfig()) {
   await sendRaw(wrapJob(body, { cut: c.cut, copies: 1 }), c);
 }
 
-// ---------- in hóa đơn ----------
-async function printViaBrowser(order) {
-  await printHtml(renderInvoice(order), store.settings.paper);
-  return api.post(`/api/orders/${order.id}/printed`);
-}
-
-export async function printOrder(order) {
+// ---------- chạy một lệnh in ----------
+/**
+ * job: { label, makeBytes(c) → Uint8Array, viaBrowser() → kết quả, onDone() → kết quả sau khi gửi thẳng thành công }
+ * Lo các trường hợp: in qua trình duyệt, cần kết nối lại thiết bị, lỗi máy in → hỏi in qua trình duyệt.
+ */
+async function runJob(job) {
   const c = getConfig();
   let bytes = null;
-  const done = async () => {
-    toast(`Đã gửi hóa đơn ${order.code} tới máy in`);
-    return api.post(`/api/orders/${order.id}/printed`);
-  };
   try {
-    if (c.type === 'browser' || !TRANSPORTS[c.type]) return await printViaBrowser(order);
-    bytes = await orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies: c.copies, width: widthOf(c) });
+    if (c.type === 'browser' || !TRANSPORTS[c.type]) return await job.viaBrowser();
+    bytes = await job.makeBytes(c);
     await sendRaw(bytes, c);
-    return await done();
+    toast(`Đã gửi ${job.label} tới máy in`);
+    return await job.onDone();
   } catch (e) {
     // Người dùng đóng hộp chọn thiết bị: không báo lỗi.
     if (e?.name === 'NotFoundError' && /cancel|chọn|selected/i.test(e.message)) return null;
     // Trình duyệt chỉ cho mở hộp chọn thiết bị ngay sau một cú bấm: hỏi lại để có cú bấm mới.
     if (e?.name === 'SecurityError' && bytes && c.type !== 'network') {
-      const again = await confirmBox(`Cần kết nối lại máy in ${PRINTER_TYPES[c.type].short} để in hóa đơn ${order.code}.`, {
+      const again = await confirmBox(`Cần kết nối lại máy in ${PRINTER_TYPES[c.type].short} để in ${job.label}.`, {
         title: 'Kết nối máy in', okLabel: 'Kết nối & in', cancelLabel: 'Bỏ qua',
       });
       if (!again) return null;
       try {
-        const picked = await pickDevice(c.type);
-        const next = saveConfig(picked);
+        const next = saveConfig(await pickDevice(c.type));
         await sendRaw(bytes, next);
-        return await done();
+        toast(`Đã gửi ${job.label} tới máy in`);
+        return await job.onDone();
       } catch (err) {
         if (err?.name !== 'NotFoundError') toast(err.message, 'error');
         return null;
@@ -272,7 +268,7 @@ export async function printOrder(order) {
         title: 'Lỗi máy in', okLabel: 'In qua trình duyệt', cancelLabel: 'Bỏ qua',
         note: 'Kiểm tra máy in đã bật, còn giấy và đang kết nối. Có thể đổi cách in ở Cài đặt › Máy in hoặc nút máy in trên màn Bán hàng.',
       });
-      if (ok) { try { return await printViaBrowser(order); } catch (err) { toast(err.message, 'error'); } }
+      if (ok) { try { return await job.viaBrowser(); } catch (err) { toast(err.message, 'error'); } }
       return null;
     }
     toast(e.message, 'error');
@@ -280,8 +276,31 @@ export async function printOrder(order) {
   }
 }
 
-function printHtml(html, paper = '80mm') {
-  return printDocument(html, { size: PAGE_SIZE[paper] || PAGE_SIZE['80mm'], margin: paper === 'A5' ? '10mm' : '2mm' });
+// ---------- in hóa đơn ----------
+export function printOrder(order) {
+  return runJob({
+    label: `hóa đơn ${order.code}`,
+    makeBytes: (c) => orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies: c.copies, width: widthOf(c) }),
+    viaBrowser: async () => {
+      await printHtml(renderInvoice(order), store.settings.paper);
+      return api.post(`/api/orders/${order.id}/printed`);
+    },
+    onDone: () => api.post(`/api/orders/${order.id}/printed`),
+  });
+}
+
+/** In phiếu dạng dòng (vd: phiếu chốt ngày). html: bản dùng cho hộp thoại in của trình duyệt. */
+export async function printSlip({ label, rows, html, title }) {
+  return runJob({
+    label,
+    makeBytes: (c) => wrapJob(c.mode === 'text' ? slipTextBytes(rows, store.settings.paper) : rasterBytes(slipCanvas(rows, widthOf(c))), { cut: c.cut, copies: 1 }),
+    viaBrowser: async () => { await printHtml(html, store.settings.paper, title); return true; },
+    onDone: () => true,
+  });
+}
+
+function printHtml(html, paper = '80mm', title) {
+  return printDocument(html, { size: PAGE_SIZE[paper] || PAGE_SIZE['80mm'], margin: paper === 'A5' ? '10mm' : '2mm', ...(title ? { title } : {}) });
 }
 
 /** In một đoạn HTML (dùng invoice.css) qua hộp thoại in, trong iframe ẩn. size/margin: giá trị @page. */

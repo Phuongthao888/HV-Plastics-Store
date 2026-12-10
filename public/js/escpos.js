@@ -324,3 +324,56 @@ export function testTextBytes(settings, label) {
   out.push(ESC, 0x61, 0);
   return out;
 }
+
+// ---------- phiếu dạng dòng (phiếu chốt ngày…) ----------
+// rows: [{ t: 'title'|'center'|'head'|'lr'|'text'|'sep'|'sign', a, b, bold, big }]
+export function slipCanvas(rows, width) {
+  return paintCanvas(width, (ctx, w) => {
+    const p = pen(ctx, w);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.fillStyle = '#000'; ctx.strokeStyle = '#000';
+    for (const r of rows) {
+      if (r.t === 'title') p.text(r.a, { size: r.big ? 1.4 : 1.25, bold: true, align: 'center' });
+      else if (r.t === 'center') p.text(r.a, { align: 'center', bold: r.bold });
+      else if (r.t === 'head') { p.gap(2); p.text(r.a, { bold: true }); }
+      else if (r.t === 'lr') p.lr(r.a, r.b, { bold: r.bold, size: r.big ? 1.2 : 1 });
+      else if (r.t === 'text') p.text(r.a, { bold: r.bold });
+      else if (r.t === 'sep') p.sep();
+      else if (r.t === 'sign') {
+        ctx.font = `700 ${Math.round(23 * p.k)}px Arial, sans-serif`;
+        ctx.textBaseline = 'top';
+        const y = p.y;
+        for (const [i, label] of r.a.entries()) {
+          const cx = (w / r.a.length) * (i + 0.5);
+          ctx.fillText(label, cx - ctx.measureText(label).width / 2, y);
+        }
+        p.gap(110);
+      }
+    }
+    p.gap(10);
+    return p.y;
+  });
+}
+
+export function slipTextBytes(rows, paper) {
+  const W = paper === '58mm' ? 32 : 48;
+  const out = [];
+  const enc = (s) => { for (const ch of stripAccents(s)) out.push(ch.charCodeAt(0)); };
+  const line = (s = '') => { enc(s); out.push(0x0a); };
+  const lr = (l, r) => {
+    l = stripAccents(l); r = stripAccents(r);
+    const sp = W - l.length - r.length;
+    line(sp >= 1 ? l + ' '.repeat(sp) + r : l + '\n' + ' '.repeat(Math.max(0, W - r.length)) + r);
+  };
+  for (const r of rows) {
+    const bold = r.bold || r.t === 'title' || r.t === 'head';
+    if (bold) out.push(ESC, 0x45, 1);
+    if (r.t === 'title' || r.t === 'center') { out.push(ESC, 0x61, 1); line(r.a); out.push(ESC, 0x61, 0); }
+    else if (r.t === 'head' || r.t === 'text') line(r.a);
+    else if (r.t === 'lr') lr(r.a, r.b);
+    else if (r.t === 'sep') line('-'.repeat(W));
+    else if (r.t === 'sign') { const half = Math.floor(W / 2); line(r.a.map((x) => stripAccents(x).padStart(Math.floor((half + x.length) / 2)).padEnd(half)).join('')); line(); line(); line(); }
+    if (bold) out.push(ESC, 0x45, 0);
+  }
+  return out;
+}

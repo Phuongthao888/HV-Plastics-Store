@@ -2,10 +2,9 @@
 import { $, esc, fmtMoney, fmtDate, today, toast, modal, parseNum, moneyInput, METHODS } from './utils.js';
 import { api } from './api.js';
 import { store } from './store.js';
-import { printDocument } from './printer.js';
+import { printSlip } from './printer.js';
 
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
-const PAGE = { '80mm': ['80mm auto', '2mm'], '58mm': ['58mm auto', '2mm'], A5: ['A5', '10mm'] };
 
 /** Phiếu tổng kết (dùng invoice.css) để xem và in. counted: tiền mặt đếm được (null nếu chưa nhập). */
 function slipHtml(d, counted) {
@@ -46,6 +45,47 @@ function slipHtml(d, counted) {
     <div class="inv-sep"></div>
     <div class="closing-sign"><div>Người giao ca</div><div>Người nhận ca</div></div>
   </div>`;
+}
+
+/** Cùng nội dung với slipHtml, dạng dòng để in thẳng ra máy in nhiệt. */
+function slipRows(d, counted) {
+  const s = store.settings;
+  const c = d.collected;
+  const diff = counted === null ? null : counted - c.cash;
+  const now = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const rows = [
+    { t: 'title', a: String(s.store_name || '').toUpperCase(), big: true },
+    { t: 'title', a: 'PHIẾU CHỐT NGÀY' },
+    { t: 'center', a: `Ngày ${fmtDate(d.date, false)} · in lúc ${p(now.getHours())}:${p(now.getMinutes())}` },
+    { t: 'sep' }, { t: 'head', a: 'BÁN HÀNG' },
+    { t: 'lr', a: 'Số đơn', b: String(d.sales.orders) },
+    { t: 'lr', a: 'Doanh thu', b: money(d.sales.revenue) + ' đ', bold: true },
+  ];
+  for (const [k, label] of Object.entries(METHODS)) {
+    const m = d.byMethod.find((x) => x.method === k);
+    if (m) rows.push({ t: 'lr', a: `· ${label} (${m.n})`, b: money(m.total) });
+  }
+  rows.push({ t: 'sep' }, { t: 'head', a: 'TIỀN THU TRONG NGÀY' },
+    { t: 'lr', a: `Tiền mặt (${c.cash_n} lần)`, b: money(c.cash) + ' đ', bold: true },
+    { t: 'lr', a: `Chuyển khoản (${c.transfer_n} lần)`, b: money(c.transfer) + ' đ', bold: true },
+    ...c.byQr.map((q) => ({ t: 'lr', a: `· ${q.label} (${q.n})`, b: money(q.amount) })),
+    { t: 'lr', a: 'Tổng tiền thu', b: money(c.total) + ' đ', bold: true, big: true });
+  if (d.old_debt.n) rows.push({ t: 'lr', a: `Trong đó thu nợ đơn cũ (${d.old_debt.n})`, b: money(d.old_debt.amount) });
+  if (counted !== null) {
+    rows.push({ t: 'sep' }, { t: 'head', a: 'ĐỐI CHIẾU TIỀN MẶT' },
+      { t: 'lr', a: 'Tiền mặt theo sổ', b: money(c.cash) },
+      { t: 'lr', a: 'Tiền mặt đếm được', b: money(counted) },
+      { t: 'lr', a: diff === 0 ? 'Khớp' : diff > 0 ? 'Thừa' : 'Thiếu', b: money(Math.abs(diff)) + ' đ', bold: true });
+  }
+  rows.push({ t: 'sep' }, { t: 'head', a: `ĐƠN TRONG NGÀY CÒN NỢ (${d.unpaid.length})` });
+  if (d.unpaid.length) {
+    for (const o of d.unpaid) rows.push({ t: 'lr', a: `${o.code.slice(-3)} · ${o.customer_name || 'Khách lẻ'}`, b: money(o.total - o.paid_amount) });
+    rows.push({ t: 'lr', a: 'Tổng còn nợ', b: money(d.sales.due) + ' đ', bold: true });
+  } else rows.push({ t: 'text', a: 'Không có' });
+  if (d.receipts.n) rows.push({ t: 'sep' }, { t: 'head', a: 'NHẬP HÀNG' }, { t: 'lr', a: `${d.receipts.n} phiếu nhập`, b: money(d.receipts.total) + ' đ' });
+  rows.push({ t: 'sep' }, { t: 'sign', a: ['Người giao ca', 'Người nhận ca'] });
+  return rows;
 }
 
 export async function openClosing(date = today()) {
@@ -102,8 +142,7 @@ export async function openClosing(date = today()) {
       { label: 'Đóng' },
       {
         label: 'In phiếu chốt ngày', cls: 'btn-primary', onClick: async () => {
-          const [size, margin] = PAGE[store.settings.paper] || PAGE['80mm'];
-          await printDocument(slipHtml(d, counted), { size, margin, title: 'Chốt ngày ' + fmtDate(d.date, false) });
+          await printSlip({ label: 'phiếu chốt ngày ' + fmtDate(d.date, false), rows: slipRows(d, counted), html: slipHtml(d, counted), title: 'Chốt ngày ' + fmtDate(d.date, false) });
           return false;
         },
       },
