@@ -210,11 +210,11 @@ function collectDialog() {
     const rows = allocate(sel, Math.min(amount, total));
     const paidOff = rows.filter((r) => r.pay > 0 && r.after === 0).length;
     $('[data-alloc]', body).innerHTML = `<table class="cf-items">
-      <thead><tr><th>Đơn</th><th>Ngày</th><th class="num">Còn nợ</th><th class="num">Thu lần này</th><th class="num">Sau khi thu</th></tr></thead>
-      <tbody>${rows.map((r) => `<tr${r.pay ? '' : ' class="muted"'}><td class="mono">${esc(r.o.code)}</td><td class="nowrap">${esc(fmtDate(r.o.created_at, false))}</td>
+      <thead><tr><th>Đơn</th><th class="cf-date">Ngày</th><th class="num">Còn nợ</th><th class="num">Thu lần này</th><th class="num">Sau khi thu</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr${r.pay ? '' : ' class="muted"'}><td class="mono">${esc(r.o.code)}</td><td class="nowrap cf-date">${esc(fmtDate(r.o.created_at, false))}</td>
         <td class="num">${fmtMoney(r.due)}</td><td class="num bold">${r.pay ? fmtMoney(r.pay) : '—'}</td>
         <td class="num">${r.after ? fmtMoney(r.after) : '<span class="badge badge-ok">Đã TT</span>'}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td colspan="3">Tổng</td><td class="num">${fmtMoney(Math.min(amount, total))}</td><td class="num">${fmtMoney(total - Math.min(amount, total))}</td></tr></tfoot>
+      <tfoot><tr><td>Tổng</td><td class="cf-date"></td><td></td><td class="num">${fmtMoney(Math.min(amount, total))}</td><td class="num">${fmtMoney(total - Math.min(amount, total))}</td></tr></tfoot>
     </table>
     <div class="small ${amount > total ? 'text-bad' : 'muted'}" style="margin-top:6px">${amount > total ? `Số tiền lớn hơn tổng nợ ${fmtMoney(total)} của các đơn đã chọn.`
       : amount <= 0 ? 'Nhập số tiền khách trả.'

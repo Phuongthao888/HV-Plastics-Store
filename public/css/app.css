@@ -521,3 +521,19 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   .pos-total { font-size: 19px; }
   .pos-actions .printer-chip .ellipsis { max-width: 70px; }
 }
+@media (max-width: 760px) {
+  /* Hộp thoại trên điện thoại: bảng phân bổ thu nợ bỏ cột ngày, bảng kê công nợ chữ nhỏ để vừa chiều ngang. */
+  .modal-body { padding: 14px; }
+  .cf-items .cf-date { display: none; }
+  .cf-items th, .cf-items td { padding: 4px 3px; }
+  .modal .paper-preview { padding: 6px; }
+  .modal .invoice.statement { padding: 12px 8px; font-size: 11px; }
+  .modal .statement .st-table th, .modal .statement .st-table td { padding: 4px 1px; }
+  .modal .statement .st-table .r { padding-left: 6px; }
+  .modal .statement .st-qr img { width: 96px; height: 96px; }
+  .modal table.cardify tr { box-shadow: none; }
+  /* Nút cuối hộp thoại: chia đều hàng, cao 44px cho dễ bấm, chừa vùng vuốt đáy iPhone. */
+  .modal-foot { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); gap: 6px; }
+  .modal-foot .btn { flex: 1 1 0; min-width: max-content; min-height: 44px; justify-content: center; }
+}
+@media (max-width: 360px) { .modal .invoice.statement { font-size: 10px; padding: 10px 6px; } }

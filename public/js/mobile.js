@@ -91,6 +91,6 @@ function initTables(root) {
 export function initMobile() {
   initDrawer();
   initKeyboardDismiss();
-  const view = $('#view');
-  if (view) initTables(view);
+  // Cả màn hình chính lẫn hộp thoại (hộp thoại gắn thẳng vào body).
+  initTables(document.body);
 }
