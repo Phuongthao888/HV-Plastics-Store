@@ -37,7 +37,16 @@ function loadCredentials() {
   const file = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
   if (!raw && file) raw = fs.readFileSync(file, 'utf8');
   if (!raw) throw new Error('Thiếu GOOGLE_SERVICE_ACCOUNT_JSON hoặc GOOGLE_SERVICE_ACCOUNT_FILE');
-  const j = JSON.parse(raw);
+  // Nhập nhầm đường dẫn thay cho nội dung: đọc file nếu có (vd Secret File của Render ở /etc/secrets/...).
+  if (!raw.trim().startsWith('{')) {
+    const p = raw.trim();
+    if (!fs.existsSync(p)) {
+      throw new Error(`GOOGLE_SERVICE_ACCOUNT_JSON phải là toàn bộ nội dung file JSON (bắt đầu bằng "{"), không phải đường dẫn. Không tìm thấy file "${p}" trên máy chủ.`);
+    }
+    raw = fs.readFileSync(p, 'utf8');
+  }
+  let j;
+  try { j = JSON.parse(raw); } catch { throw new Error('Nội dung service account không phải JSON hợp lệ: hãy dán nguyên văn cả file .json'); }
   if (!j.client_email || !j.private_key) throw new Error('File service account không có client_email / private_key');
   credentials = { email: j.client_email, key: j.private_key.replace(/\\n/g, '\n') };
   return credentials;
