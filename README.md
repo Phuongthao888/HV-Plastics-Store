@@ -114,7 +114,7 @@ Mở **Cài đặt → In hóa đơn → Cài đặt máy in**, hoặc bấm nú
 - **Chế độ ảnh** (mặc định): hóa đơn được vẽ thành ảnh rồi gửi lệnh ESC/POS, in được tiếng Việt có dấu và mã QR trên mọi máy in nhiệt. **Chế độ chữ không dấu** dành cho máy in không in được ảnh.
 - Có nút **Kiểm tra kết nối** (WiFi/LAN) và **In thử**. Khi in lỗi, ứng dụng hỏi có in qua trình duyệt không.
 - Máy chủ chỉ chuyển lệnh in tới địa chỉ IP trong mạng nội bộ (192.168.x.x, 10.x.x.x, 172.16–31.x.x).
-- Hóa đơn và **phiếu chốt ngày** in thẳng ra máy in theo cách kết nối đã chọn. Bảng kê công nợ (A4) vẫn in qua trình duyệt.
+- Hóa đơn và **phiếu chốt ngày** in thẳng ra máy in theo cách kết nối đã chọn. Bảng kê công nợ cũng in ra máy in bill (giấy cuộn). Mọi bản in đều theo khổ cuộn 80mm hoặc 58mm, không dùng khổ A4/A5.
 
 ### In khi deploy trên Render
 
