@@ -100,7 +100,7 @@ Máy chủ từ chối khởi động trên Render nếu thiếu `APP_PASSWORD` 
 
 ## In hóa đơn & kết nối máy in
 
-Mở **Cài đặt → In hóa đơn → Cài đặt máy in**, hoặc bấm nút máy in cạnh *Tổng cộng* ở màn Bán hàng (nhân viên cũng dùng được). Cài đặt lưu **riêng trên từng thiết bị**: máy tính quầy và điện thoại có thể nối máy in khác nhau.
+Mở **Cài đặt → Cài đặt máy in**, hoặc bấm nút máy in cạnh *Tổng cộng* ở màn Bán hàng (nhân viên cũng dùng được). Cài đặt lưu **riêng trên từng thiết bị**: máy tính quầy và điện thoại có thể nối máy in khác nhau.
 
 | Kiểu kết nối | Dùng khi | Yêu cầu |
 |---|---|---|
@@ -114,7 +114,19 @@ Mở **Cài đặt → In hóa đơn → Cài đặt máy in**, hoặc bấm nú
 - **Chế độ ảnh** (mặc định): hóa đơn được vẽ thành ảnh rồi gửi lệnh ESC/POS, in được tiếng Việt có dấu và mã QR trên mọi máy in nhiệt. **Chế độ chữ không dấu** dành cho máy in không in được ảnh.
 - Có nút **Kiểm tra kết nối** (WiFi/LAN) và **In thử**. Khi in lỗi, ứng dụng hỏi có in qua trình duyệt không.
 - Máy chủ chỉ chuyển lệnh in tới địa chỉ IP trong mạng nội bộ (192.168.x.x, 10.x.x.x, 172.16–31.x.x).
-- Hóa đơn và **phiếu chốt ngày** in thẳng ra máy in theo cách kết nối đã chọn. Bảng kê công nợ cũng in ra máy in bill (giấy cuộn). Mọi bản in đều theo khổ cuộn 80mm hoặc 58mm, không dùng khổ A4/A5.
+- Hóa đơn và **phiếu chốt ngày** in thẳng ra máy in theo cách kết nối đã chọn. Bảng kê công nợ cũng in ra máy in bill (giấy cuộn). Mọi bản in đều ra giấy cuộn, không dùng khổ A4/A5.
+
+### Mẫu bill và khổ giấy
+
+**Cài đặt → Mẫu bill & khổ giấy** (chủ cửa hàng chỉnh, áp dụng cho mọi thiết bị), có khung xem trước bên phải và nút **Lưu & in thử bill mẫu**:
+
+- **Khổ giấy cuộn**: 80mm (vùng in 72mm), 58mm (vùng in 48mm) hoặc **Tùy chỉnh** (nhập bề rộng cuộn và vùng in theo mm, vd cuộn 76mm).
+- **Cỡ chữ**: Nhỏ / Vừa / Lớn.
+- **Kiểu danh sách sản phẩm**: bảng 4 cột (Sản phẩm, SL, Đơn giá, T.Tiền) hoặc hai dòng (tên, rồi SL × giá = tiền).
+- **Đẩy giấy trước khi cắt**: số dòng trắng cuối bill.
+- **Hiện trên bill**: bật/tắt địa chỉ và SĐT cửa hàng, thông tin khách, đơn vị tính, tổng số lượng, số tiền bằng chữ, trạng thái thanh toán, mã QR chuyển khoản.
+
+Tên cửa hàng, tiêu đề hóa đơn và lời chào cuối bill sửa ở phần **Thông tin cửa hàng & hóa đơn** ngay phía trên.
 
 ### In khi deploy trên Render
 
