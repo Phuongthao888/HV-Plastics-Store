@@ -8,7 +8,7 @@ const ICON = '<svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2
 
 const HINTS = {
   browser: 'Dùng hộp thoại in của trình duyệt: chọn máy in đã cài driver trên máy (cáp USB, WiFi hoặc Bluetooth đều được). Đơn giản nhất nhưng phải bấm “In” thêm một lần.',
-  network: 'Máy in nhiệt có cổng LAN hoặc WiFi. In thử trang cấu hình của máy in (giữ nút FEED khi bật nguồn) để xem địa chỉ IP. Máy chủ ứng dụng phải chạy trong cùng mạng với máy in (chạy bằng start.bat trên máy ở cửa hàng); bản trên Render không in qua mạng nội bộ được.',
+  network: 'Máy in nhiệt có cổng LAN hoặc WiFi. In thử trang cấu hình của máy in (giữ nút FEED khi bật nguồn) để xem địa chỉ IP. Nếu ứng dụng chạy bằng start.bat trên máy ở cửa hàng thì in thẳng; nếu chạy trên Render thì cần bật “Cầu nối in” trên một máy tính ở cửa hàng.',
   bluetooth: 'Máy in Bluetooth BLE (đa số máy in nhiệt cầm tay). Bật Bluetooth trên thiết bị, bật máy in rồi bấm “Chọn máy in”. Dùng Chrome / Edge trên Android, Windows hoặc macOS; iPhone/iPad không hỗ trợ. Máy in Bluetooth đời cũ không hiện trong danh sách: ghép đôi trong Cài đặt Bluetooth của Windows rồi dùng kiểu “Cổng COM”.',
   usb: 'Máy in cắm cáp USB vào chính thiết bị này. Dùng Chrome / Edge. Trên Windows, nếu máy in đã cài driver thì trình duyệt có thể không mở được: khi đó dùng “Cổng COM” (driver dạng cổng ảo) hoặc “Qua trình duyệt”.',
   serial: 'Máy in hiện thành cổng COM: cáp USB có driver cổng COM ảo, cáp RS232, hoặc máy in Bluetooth đã ghép đôi trong Windows. Dùng Chrome / Edge trên máy tính. Tốc độ thường là 9600 (một số máy 115200).',
@@ -46,7 +46,8 @@ export function openPrinterSetup(onSaved) {
           <label class="field"><span>Địa chỉ IP máy in</span><input class="input mono" data-k="host" value="${esc(c.host)}" placeholder="192.168.1.100" inputmode="decimal"></label>
           <label class="field"><span>Cổng</span><input class="input mono" data-k="port" value="${esc(c.port)}" inputmode="numeric" placeholder="9100"></label>
         </div>
-        <div class="row"><button class="btn btn-sm" type="button" data-ping>Kiểm tra kết nối</button><span class="small" data-ping-out></span></div>` : ''}
+        <div class="row"><button class="btn btn-sm" type="button" data-ping>Kiểm tra kết nối</button><span class="small" data-ping-out></span></div>
+        <div class="small" data-agent></div>` : ''}
       ${hasDevice ? `<div class="row pr-device">
           <div class="grow"><div class="small muted">Thiết bị</div><div class="bold">${c.device ? esc(c.deviceName || c.device) : '<span class="muted">Chưa chọn</span>'}</div></div>
           ${c.device ? '<button class="btn btn-sm btn-ghost" type="button" data-forget>Bỏ chọn</button>' : ''}
@@ -87,6 +88,7 @@ export function openPrinterSetup(onSaved) {
         const picked = await pickDevice(c.type);
         Object.assign(c, picked);
         draw();
+        showAgent();
       } catch (err) { if (err?.name !== 'NotFoundError') toast(err.message, 'error'); }
     }
     if (e.target.closest('[data-forget]')) { forgetDevice(c.type); c.device = ''; c.deviceName = ''; draw(); }
@@ -103,7 +105,21 @@ export function openPrinterSetup(onSaved) {
     }
   });
 
+  // Máy chủ trên Render: cho biết Cầu nối in có đang chạy không.
+  const showAgent = async () => {
+    const el = $('[data-agent]', body);
+    if (!el) return;
+    try {
+      const a = await api.get('/api/printer/agent');
+      if (!a.hosted && !a.online) { el.innerHTML = ''; return; }
+      el.innerHTML = a.online
+        ? `<span class="badge badge-ok">Cầu nối in đang chạy</span> <span class="muted">trên máy ${esc(a.name || '?')}: lệnh in sẽ đi qua máy này.</span>`
+        : `<span class="badge badge-warn">Chưa có Cầu nối in</span> <span class="muted">Ứng dụng chạy trên Internet nên cần chạy Cầu nối in trên một máy tính ở cửa hàng (chủ cửa hàng tải ở Cài đặt › Cầu nối in).</span>`;
+    } catch { el.innerHTML = ''; }
+  };
+  body.addEventListener('change', (e) => { if (e.target.name === 'pr-type') showAgent(); });
   draw();
+  showAgent();
   modal({
     title: 'Máy in trên thiết bị này',
     body,
@@ -115,6 +131,7 @@ export function openPrinterSetup(onSaved) {
           read();
           try { await printTest(c); if (c.type !== 'browser') toast('Đã gửi trang in thử'); } catch (err) { if (err?.name !== 'NotFoundError') toast(err.message, 'error'); }
           draw();
+          showAgent();
           return false;
         },
       },

@@ -110,4 +110,4 @@ function sendRaw(host, port, data) {
   });
 }
 
-module.exports = { buildReceiptText, sendRaw };
+module.exports = { buildReceiptText, sendRaw, checkTarget };

@@ -64,6 +64,11 @@ export function render(el) {
         </div>
 
         <div class="card">
+          <div class="card-title">Cầu nối in (máy in WiFi / LAN khi chạy trên Render)</div>
+          <div id="agent-box"><div class="small muted">Đang tải…</div></div>
+        </div>
+
+        <div class="card">
           <div class="card-title">Dữ liệu</div>
           <div id="sync-box"></div>
           <div class="small bold" style="margin:4px 0 6px">Sao lưu và khôi phục</div>
@@ -105,6 +110,7 @@ export function render(el) {
   };
   showPrinter();
   $('#printer-setup', el).onclick = () => openPrinterSetup(showPrinter);
+  renderAgent();
   $('#bk-excel', el).onclick = exportAll;
   $('#user-add', el).onclick = () => openUser(null);
   renderUsers();
@@ -236,6 +242,44 @@ function openUser(u) {
     ],
   });
   body.addEventListener('submit', (e) => e.preventDefault());
+}
+
+// ---------- cầu nối in ----------
+async function renderAgent() {
+  const box = root && $('#agent-box', root);
+  if (!box) return;
+  let a;
+  try { a = await api.get('/api/printer/agent'); } catch (e) { box.innerHTML = `<div class="small text-bad">${esc(e.message)}</div>`; return; }
+  const seen = a.lastSeen ? new Date(a.lastSeen).toLocaleString('vi-VN') : 'chưa từng';
+  box.innerHTML = `
+    <div class="small muted" style="margin-bottom:8px">${a.hosted
+      ? 'Ứng dụng đang chạy trên Internet nên không tự nối được máy in WiFi/LAN trong cửa hàng. Chạy chương trình nhỏ “Cầu nối in” trên một máy tính Windows ở cửa hàng (cùng mạng với máy in): nó nhận lệnh in từ đây và chuyển tới máy in. In Bluetooth / cáp USB không cần cầu nối.'
+      : 'Ứng dụng đang chạy trên máy trong cửa hàng nên in WiFi/LAN trực tiếp, không cần cầu nối. Chỉ cần khi deploy lên Render.'}</div>
+    <div class="row" style="margin-bottom:10px">${a.online
+      ? `<span class="badge badge-ok">Đang chạy</span><span class="small">trên máy <b>${esc(a.name || '?')}</b></span>`
+      : `<span class="badge${a.hosted ? ' badge-warn' : ''}">Chưa chạy</span><span class="small muted">Lần kết nối gần nhất: ${esc(seen)}</span>`}
+      <span class="spacer"></span><button class="btn btn-sm btn-ghost" type="button" data-agent-refresh>Làm mới</button></div>
+    <div class="row" style="flex-wrap:wrap">
+      <a class="btn" href="/api/printer/agent/download" download><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Tải Cầu nối in (.zip)</a>
+      <button class="btn btn-ghost btn-danger" type="button" data-agent-token>Tạo mã mới</button>
+    </div>
+    <ol class="small muted agent-steps">
+      <li>Cài <b>Node.js</b> bản LTS (nodejs.org) trên máy tính ở cửa hàng.</li>
+      <li>Giải nén file vừa tải, bấm đúp <b>Chay cau noi in.bat</b>. Thấy “Đã kết nối máy chủ” là xong.</li>
+      <li>Trên máy bán hàng: Cài đặt máy in › <b>WiFi / LAN</b> › nhập IP máy in › In thử.</li>
+    </ol>`;
+  box.onclick = async (e) => {
+    if (e.target.closest('[data-agent-refresh]')) renderAgent();
+    if (e.target.closest('[data-agent-token]')) {
+      const ok = await confirmBox('Tạo mã cầu nối mới?', {
+        title: 'Tạo mã cầu nối mới', okLabel: 'Tạo mã mới', danger: true,
+        details: ['Cầu nối in đang chạy (nếu có) sẽ ngừng nhận lệnh in ngay.', 'Cần tải lại gói Cầu nối in và chạy lại trên máy ở cửa hàng.'],
+        note: 'Dùng khi file config.json bị lộ hoặc máy tính chạy cầu nối bị mất.',
+      });
+      if (!ok) return;
+      try { await api.post('/api/printer/agent/token'); toast('Đã tạo mã mới. Hãy tải lại Cầu nối in.'); renderAgent(); } catch (err) { toast(err.message, 'error'); }
+    }
+  };
 }
 
 // ---------- sao lưu / khôi phục ----------

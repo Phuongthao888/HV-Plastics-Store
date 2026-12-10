@@ -6,6 +6,8 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const db = require('./db');
 const printer = require('./printer');
+const agent = require('./agent');
+const { makeZip } = require('./zip');
 const auth = require('./auth');
 const sheets = require('./sheets');
 
@@ -30,7 +32,7 @@ const STAFF_ROUTES = new Set([
   'POST /api/login', 'POST /api/logout', 'POST /api/undo/:token', 'GET /api/me', 'GET /api/bootstrap', 'GET /api/sync', 'POST /api/sync',
   'GET /api/products', 'GET /api/products/:id/moves', 'GET /api/columns', 'GET /api/qr', 'GET /api/settings',
   'GET /api/orders', 'POST /api/orders', 'POST /api/orders/status', 'GET /api/orders/:id', 'PUT /api/orders/:id',
-  'POST /api/orders/:id/payments', 'POST /api/orders/:id/printed', 'POST /api/printer/raw', 'POST /api/printer/ping', 'GET /api/orders/:id/receipt.txt',
+  'POST /api/orders/:id/payments', 'POST /api/orders/:id/printed', 'POST /api/printer/raw', 'POST /api/printer/ping', 'GET /api/printer/agent', 'GET /api/agent/next', 'POST /api/agent/done/:id', 'GET /api/orders/:id/receipt.txt',
   'GET /api/customers', 'POST /api/customers', 'GET /api/customers/:id', 'PUT /api/customers/:id',
   'GET /api/debts', 'GET /api/debts/orders', 'POST /api/debts/collect',
 ]);
@@ -267,13 +269,68 @@ route('POST', '/api/restore/:token', ({ params }) => {
 });
 
 // Máy in WiFi / LAN: nhận lệnh ESC/POS từ trình duyệt và chuyển tới IP:cổng của máy in.
+// Máy chủ chạy trên Render (Internet) thì không với tới mạng nội bộ của cửa hàng: lệnh in đi qua "Cầu nối in".
+const HOSTED = Boolean(process.env.RENDER);
+function printNetwork(host, port, data) {
+  if (agent.status().online) {
+    printer.checkTarget(host, port);
+    return agent.submit(String(host).trim(), Number(port) || 9100, data);
+  }
+  if (HOSTED) {
+    throw db.httpError(503, 'Ứng dụng đang chạy trên Internet nên cần “Cầu nối in” chạy trên một máy tính ở cửa hàng để in qua WiFi/LAN. Chủ cửa hàng tải ở Cài đặt › Cầu nối in. Hoặc dùng Bluetooth / cáp USB.');
+  }
+  return printer.sendRaw(host, port, data);
+}
 route('POST', '/api/printer/raw', ({ body, query }) => {
   if (!body.length) throw db.httpError(400, 'Không có dữ liệu in');
-  return printer.sendRaw(query.host, query.port, body);
+  return printNetwork(query.host, query.port, body);
 }, { raw: true, max: 8 * 1024 * 1024 });
-route('POST', '/api/printer/ping', ({ body }) => printer.sendRaw(body.host, body.port, null));
+route('POST', '/api/printer/ping', ({ body }) => printNetwork(body.host, body.port, null));
+route('GET', '/api/printer/agent', () => ({ hosted: HOSTED, ...agent.status() }));
+route('GET', '/api/printer/agent/token', () => ({ token: agent.getToken() }));
+route('POST', '/api/printer/agent/token', () => ({ token: agent.newToken() }));
+route('GET', '/api/printer/agent/download', ({ req, res }) => {
+  const proto = String(req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http')).split(',')[0].trim();
+  const server = `${proto}://${req.headers.host}`;
+  const config = JSON.stringify({ server, token: agent.getToken(), name: '' }, null, 2);
+  const bat = [
+    '@echo off', 'chcp 65001 >nul', 'title Cau noi in HV Plastics', 'cd /d "%~dp0"',
+    'where node >nul 2>nul || (echo Chua cai Node.js. Tai ban LTS tai https://nodejs.org roi chay lai file nay. & pause & exit /b 1)',
+    ':loop', 'node agent.js', 'echo.', 'echo Cau noi in da dung. Tu khoi dong lai sau 10 giay (dong cua so de thoat)...',
+    'timeout /t 10 >nul', 'goto loop', '',
+  ].join('\r\n');
+  const guide = [
+    'CẦU NỐI IN HV PLASTICS',
+    '',
+    'Dùng khi ứng dụng chạy trên Internet (Render) và cửa hàng có máy in WiFi / LAN.',
+    '',
+    '1. Cài Node.js bản LTS trên một máy tính Windows ở cửa hàng: https://nodejs.org',
+    '2. Giải nén thư mục này ra ổ đĩa (vd: C:\\CauNoiIn).',
+    '3. Bấm đúp "Chay cau noi in.bat". Cửa sổ hiện "Đã kết nối máy chủ" là xong.',
+    '4. Trên điện thoại / máy tính bán hàng: Cài đặt máy in > WiFi / LAN > nhập IP máy in > In thử.',
+    '',
+    'Tự chạy khi bật máy: nhấn Win + R, gõ shell:startup, Enter, rồi tạo lối tắt (shortcut)',
+    'tới "Chay cau noi in.bat" trong thư mục vừa mở.',
+    '',
+    'Máy tính này phải bật và cùng mạng WiFi/LAN với máy in.',
+    'File config.json chứa mã bí mật của cửa hàng: không gửi cho người khác.',
+    'Nếu lộ mã: vào Cài đặt > Cầu nối in > "Tạo mã mới", rồi tải lại gói này.',
+    '',
+  ].join('\r\n');
+  const zip = makeZip([
+    { name: 'CauNoiIn/agent.js', data: fs.readFileSync(path.join(ROOT, 'print-agent', 'agent.js')) },
+    { name: 'CauNoiIn/config.json', data: config },
+    { name: 'CauNoiIn/Chay cau noi in.bat', data: bat },
+    { name: 'CauNoiIn/HUONG DAN.txt', data: '\ufeff' + guide },
+  ]);
+  res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="CauNoiIn-HVPlastics.zip"', 'Cache-Control': 'no-store' });
+  res.end(zip);
+});
 
-// Các API ghi nhưng không đổi dữ liệu, không cần đồng bộ lên Google Sheet.
+// API cho Cầu nối in: xác thực bằng mã cầu nối thay cho đăng nhập.
+route('GET', '/api/agent/next', ({ req, res, query }) => { agent.checkToken(req); return agent.next(req, res, query.name, query.v); });
+route('POST', '/api/agent/done/:id', ({ req, params, body }) => { agent.checkToken(req); return agent.done(params.id, body); });
+
 const NO_SYNC = new Set(['/api/login', '/api/logout', '/api/sync', '/api/products/usage', '/api/restore/upload', '/api/printer/raw', '/api/printer/ping']);
 
 // ---------- máy chủ ----------
@@ -287,7 +344,7 @@ const server = http.createServer(async (req, res) => {
       if (user) return redirect(res, '/');
       return serveFile(res, path.join(PUBLIC_DIR, 'login.html'));
     }
-    if (!user && !auth.isPublic(pathname)) {
+    if (!user && !auth.isPublic(pathname) && !pathname.startsWith('/api/agent/')) {
       if (pathname.startsWith('/api/')) return send(res, 401, { error: 'Vui lòng đăng nhập', login: true });
       return redirect(res, '/login');
     }
@@ -300,7 +357,7 @@ const server = http.createServer(async (req, res) => {
       const body = r.raw ? await readRaw(req, r.max) : req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : {};
       const result = await r.handler({ req, res, user, params, body, query: Object.fromEntries(url.searchParams) });
       if (!res.headersSent) send(res, 200, result ?? { ok: true });
-      if (req.method !== 'GET' && !NO_SYNC.has(pathname)) sheets.schedule();
+      if (req.method !== 'GET' && !NO_SYNC.has(pathname) && !pathname.startsWith('/api/agent/') && !pathname.startsWith('/api/printer/')) sheets.schedule();
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed' });

@@ -433,3 +433,4 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
 .printer-chip { max-width: 160px; color: var(--text-2); }
 .printer-chip svg { flex-shrink: 0; }
 .text-ok { color: var(--ok); }
+.agent-steps { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 2px; }
