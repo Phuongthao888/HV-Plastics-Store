@@ -82,7 +82,7 @@ Lưu ý:
 2. Trên Render: *New → Blueprint*, chọn repo (dùng [render.yaml](render.yaml)).
 3. Điền `APP_PASSWORD`, `GOOGLE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON` khi được hỏi.
 
-Máy chủ từ chối khởi động trên Render nếu thiếu `APP_PASSWORD` hoặc thiếu nơi lưu dữ liệu bền vững. Gói Free tự ngủ sau 15 phút không dùng, lần mở sau chờ khoảng 1 phút; trước khi ngủ ứng dụng ghi nốt dữ liệu lên Sheet. In hóa đơn trên Render dùng cách *Qua trình duyệt*.
+Máy chủ từ chối khởi động trên Render nếu thiếu `APP_PASSWORD` hoặc thiếu nơi lưu dữ liệu bền vững. Gói Free tự ngủ sau 15 phút không dùng, lần mở sau chờ khoảng 1 phút; trước khi ngủ ứng dụng ghi nốt dữ liệu lên Sheet. In hóa đơn trên Render dùng cách *Qua trình duyệt*, *Bluetooth* hoặc *Cáp USB* (không dùng được *WiFi / LAN*).
 
 ## Khách hàng
 
@@ -98,14 +98,23 @@ Máy chủ từ chối khởi động trên Render nếu thiếu `APP_PASSWORD` 
 - 3 cách nhập: *Gộp & cập nhật* (theo Mã, hoặc Tên nếu không có mã), *Thêm mới tất cả*, *Thay thế toàn bộ*.
 - Sau khi nhập, mọi cột đều dùng được ngay: hiển thị trong bảng sản phẩm, sửa trực tiếp, lọc, tìm kiếm không dấu ở cả màn hình Bán hàng, xuất lại Excel. Mục **Quản lý cột** để đổi tên, gán vai trò, ẩn/hiện, sắp xếp, thêm hoặc xóa cột.
 
-## In hóa đơn & kết nối máy in sau này
+## In hóa đơn & kết nối máy in
 
-Mọi thao tác in đều đi qua `printOrder()` trong [public/js/printer.js](public/js/printer.js), có 2 driver:
+Mở **Cài đặt → In hóa đơn → Cài đặt máy in**, hoặc bấm nút máy in cạnh *Tổng cộng* ở màn Bán hàng (nhân viên cũng dùng được). Cài đặt lưu **riêng trên từng thiết bị**: máy tính quầy và điện thoại có thể nối máy in khác nhau.
 
-- `browser` (mặc định): mở hộp thoại in của trình duyệt với hóa đơn khổ 80mm / 58mm / A5.
-- `server`: gọi `POST /api/orders/:id/print`, máy chủ chuyển cho `send()` trong [src/printer.js](src/printer.js).
+| Kiểu kết nối | Dùng khi | Yêu cầu |
+|---|---|---|
+| Qua trình duyệt | Máy in đã cài driver trên máy (cáp, WiFi hay Bluetooth đều được) | Mọi trình duyệt; bấm thêm "In" trong hộp thoại |
+| WiFi / LAN | Máy in nhiệt có cổng LAN/WiFi (ESC/POS, cổng 9100) | Máy chủ ứng dụng chạy trong cùng mạng với máy in (start.bat trên máy ở cửa hàng). Bản trên Render không in qua mạng nội bộ được |
+| Bluetooth (BLE) | Máy in nhiệt cầm tay Bluetooth | Chrome / Edge trên Android, Windows, macOS. iPhone/iPad không hỗ trợ |
+| Cáp USB | Máy in cắm USB vào chính thiết bị | Chrome / Edge. Trên Windows nếu đã cài driver máy in thì trình duyệt có thể không mở được: dùng "Cổng COM" hoặc "Qua trình duyệt" |
+| Cổng COM | Cáp USB có cổng COM ảo, RS232, hoặc máy in Bluetooth đời cũ đã ghép đôi trong Windows | Chrome / Edge trên máy tính |
 
-Để kết nối máy in nhiệt thực tế: hiện thực hàm `send(order, settings)` trong `src/printer.js` (ví dụ gửi lệnh ESC/POS qua TCP cổng 9100 tới `settings.printer_address`), rồi chọn "Gửi thẳng tới máy in" trong Cài đặt. Nội dung hóa đơn dạng văn bản cho máy in nhiệt đã có sẵn ở `buildReceiptText()`; xem thử tại `GET /api/orders/:id/receipt.txt`.
+- Bluetooth, USB, cổng COM chỉ chạy khi trang mở bằng `https://` hoặc `http://localhost` (trình duyệt chặn khi mở bằng `http://192.168.x.x`).
+- **Chế độ ảnh** (mặc định): hóa đơn được vẽ thành ảnh rồi gửi lệnh ESC/POS, in được tiếng Việt có dấu và mã QR trên mọi máy in nhiệt. **Chế độ chữ không dấu** dành cho máy in không in được ảnh.
+- Có nút **Kiểm tra kết nối** (WiFi/LAN) và **In thử**. Khi in lỗi, ứng dụng hỏi có in qua trình duyệt không.
+- Máy chủ chỉ chuyển lệnh in tới địa chỉ IP trong mạng nội bộ (192.168.x.x, 10.x.x.x, 172.16–31.x.x).
+- Phiếu chốt ngày và bảng kê công nợ vẫn in qua trình duyệt.
 
 ## Cấu trúc
 
@@ -115,7 +124,9 @@ src/app.js           HTTP server + REST API (không dùng framework)
 src/auth.js          Đăng nhập (cookie ký HMAC, giới hạn số lần sai)
 src/sheets.js        Đồng bộ SQLite ⇄ Google Sheet
 src/db.js            Lược đồ SQLite, cột động, đơn hàng, tồn kho, thống kê
-src/printer.js       Điểm nối máy in (văn bản hóa đơn + hàm send chờ hiện thực)
+src/printer.js       Hóa đơn dạng văn bản + chuyển tiếp lệnh in tới máy in WiFi/LAN
+public/js/escpos.js  Dựng lệnh ESC/POS (ảnh raster / chữ không dấu)
+public/js/printer.js In hóa đơn: trình duyệt, WiFi/LAN, Bluetooth, USB, cổng COM
 public/              Giao diện (HTML/CSS/JS module, không cần build), login.html
   js/views/          Tổng quan, Bán hàng, Thanh toán, Sản phẩm, Import Excel, Cài đặt
 data/store.db        Dữ liệu (tự tạo, không đưa lên git)
