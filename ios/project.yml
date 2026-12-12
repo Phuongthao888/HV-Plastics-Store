@@ -1,0 +1,50 @@
+# App iPhone HV Plastics: mở web bán hàng và in thẳng tới máy in IP trong WiFi.
+# Tạo project Xcode bằng XcodeGen (chạy trên GitHub Actions, xem .github/workflows/ios.yml).
+name: HVPlastics
+options:
+  bundleIdPrefix: vn.hvplastics
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    HV_SERVER_URL: "https://hv-plastics-store.onrender.com"
+targets:
+  HVPlastics:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Resources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: HV Plastics
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HVServerURL: $(HV_SERVER_URL)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: HV Plastics cần dùng mạng cục bộ để gửi bill tới máy in WiFi / LAN của cửa hàng.
+        NSCameraUsageDescription: HV Plastics dùng camera khi bạn chụp ảnh mã QR hoặc sản phẩm để tải lên.
+        NSPhotoLibraryUsageDescription: HV Plastics mở thư viện ảnh khi bạn chọn ảnh mã QR để tải lên.
+        NSPhotoLibraryAddUsageDescription: HV Plastics lưu ảnh bảng kê công nợ vào thư viện ảnh khi bạn chọn Lưu ảnh.
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.hvplastics.store
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
