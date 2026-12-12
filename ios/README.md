@@ -26,6 +26,31 @@ File .ipa này **chưa ký**: phải ký bằng Apple ID khi cài (bước 2).
 **Apple ID miễn phí**: app chạy được **7 ngày**. Hết hạn (app không mở được) thì cắm iPhone vào máy tính, mở Sideloadly bấm **Start** lại với cùng file .ipa: dữ liệu đăng nhập vẫn giữ. Mỗi Apple ID miễn phí cài được tối đa 3 app tự ký.
 **Tài khoản Apple Developer (99 USD/năm)**: app chạy 1 năm.
 
+## Cài thẳng trên iPhone, không cần máy tính (Ad-hoc, cần Apple Developer)
+
+Cần tài khoản **Apple Developer** (99 USD/năm). App dùng được 1 năm, tối đa 100 iPhone. Mỗi iPhone phải được đăng ký mã máy (UDID) trước khi cài.
+
+### Làm một lần
+1. Đăng ký tài khoản ở developer.apple.com › Account › **Enroll** (chọn Cá nhân / Individual). Chờ Apple duyệt (thường 1–2 ngày).
+2. Lấy **Team ID**: developer.apple.com › Account › Membership details.
+3. Tạo khóa API: appstoreconnect.apple.com › **Users and Access** › **Integrations** › **App Store Connect API** › Team Keys › **+**, quyền **Admin**. Ghi lại **Issuer ID** và **Key ID**, tải file **AuthKey_xxxx.p8** (chỉ tải được một lần, cất kỹ, không gửi cho ai).
+4. GitHub › repo › **Settings › Secrets and variables › Actions › New repository secret**, tạo 4 secret:
+   - `APPLE_TEAM_ID`: Team ID
+   - `ASC_KEY_ID`: Key ID
+   - `ASC_ISSUER_ID`: Issuer ID
+   - `ASC_KEY_P8`: mở file .p8 bằng Notepad, dán **toàn bộ** nội dung (cả dòng BEGIN / END)
+
+### Thêm iPhone
+1. Trên iPhone mở **Safari** vào `https://<web của bạn>/ios` › **Lấy mã máy (UDID)** › Cho phép › Cài đặt › bấm **Đã tải về hồ sơ** › Cài đặt. Safari hiện mã máy, bấm **Sao chép** và gửi cho chủ cửa hàng.
+2. Thêm dòng đó vào [devices.txt](devices.txt).
+
+### Build và đưa app lên web
+1. GitHub › **Actions** › **iOS app (Ad-hoc)** › **Run workflow**. Chờ dấu ✓ xanh (10–15 phút).
+2. Tải **HVPlastics-adhoc-ipa** ở mục Artifacts, giải nén ra `HVPlastics.ipa`, chép vào `ios/dist/HVPlastics.ipa` trong project, commit và push để Render cập nhật.
+3. Trên iPhone đã đăng ký: Safari mở `https://<web của bạn>/ios` › **Cài app HV Plastics** › Cài đặt.
+
+Thêm iPhone mới: làm lại phần "Thêm iPhone" rồi build lại (bước 1–2). iPhone đã cài thì mở trang /ios cài đè là cập nhật, dữ liệu đăng nhập vẫn giữ.
+
 ## 3. Cài máy in trong app
 
 1. Lần đầu bấm In, iPhone hỏi **"Tìm và kết nối thiết bị trong mạng cục bộ"**: bấm **Cho phép**. Lỡ bấm "Không cho phép": Cài đặt iPhone › **HV Plastics** › bật **Mạng cục bộ**.

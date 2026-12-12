@@ -15,6 +15,7 @@ targets:
   HVPlastics:
     type: application
     platform: iOS
+    scheme: {}
     sources:
       - Sources
       - Resources

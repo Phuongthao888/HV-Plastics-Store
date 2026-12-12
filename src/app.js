@@ -8,6 +8,7 @@ const db = require('./db');
 const printer = require('./printer');
 const agent = require('./agent');
 const { makeZip } = require('./zip');
+const ios = require('./ios');
 const auth = require('./auth');
 const sheets = require('./sheets');
 
@@ -403,6 +404,8 @@ const server = http.createServer(async (req, res) => {
   const pathname = decodeURIComponent(url.pathname);
   try {
     if (pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+    // Cài app iPhone: không cần đăng nhập (trình cài đặt của iPhone không gửi cookie).
+    if (await ios.handle(req, res, pathname)) return;
     const user = auth.currentUser(req);
     if (pathname === '/login' || pathname === '/login.html') {
       if (user) return redirect(res, '/');

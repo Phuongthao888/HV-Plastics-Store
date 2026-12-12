@@ -1,0 +1,78 @@
+# Build app iPhone đã ký Ad-hoc: cài thẳng trên iPhone qua trang /ios của web (không cần máy tính).
+# Cần tài khoản Apple Developer và các GitHub Secrets: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8.
+# Xem ios/README.md.
+name: iOS app (Ad-hoc)
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: Địa chỉ web bán hàng
+        required: true
+        default: https://hv-plastics-store.onrender.com
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      SERVER_URL: ${{ inputs.server_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kiểm tra Secrets
+        run: |
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!v}" ]; then echo "Thiếu GitHub Secret $v (xem ios/README.md)"; exit 1; fi
+          done
+
+      - name: Đăng ký iPhone trong ios/devices.txt
+        run: node ios/scripts/register-devices.mjs ios/devices.txt
+
+      - name: Chuẩn bị khóa API
+        run: printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Tạo project Xcode
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build và ký
+        working-directory: ios
+        run: |
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild archive -project HVPlastics.xcodeproj -scheme HVPlastics -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/HVPlastics.xcarchive" "${AUTH[@]}" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic HV_SERVER_URL="$SERVER_URL"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>ad-hoc</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>compileBitcode</key><false/>
+            <key>thinning</key><string>&lt;none&gt;</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/HVPlastics.xcarchive" -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" "${AUTH[@]}"
+          ls -la "$RUNNER_TEMP/export"
+
+      - name: Xóa khóa API
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HVPlastics-adhoc-ipa
+          path: ${{ runner.temp }}/export/HVPlastics.ipa
+          retention-days: 30

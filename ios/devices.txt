@@ -1,0 +1,4 @@
+# Các iPhone được cài app HV Plastics (bản Ad-hoc). Mỗi dòng: UDID  Tên máy
+# Lấy UDID: mở https://<web của bạn>/ios bằng Safari trên iPhone › "Lấy mã máy (UDID)".
+# Thêm / bớt máy thì chạy lại GitHub Actions › "iOS app (Ad-hoc)" và cập nhật file app.
+# Tối đa 100 iPhone mỗi năm cho một tài khoản Apple Developer.
