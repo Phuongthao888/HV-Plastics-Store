@@ -32,6 +32,8 @@ export function getConfig() {
     const s = store.settings || {};
     const [host, port] = String(s.printer_address || '').split(':');
     c = s.print_driver === 'server' && host ? { type: 'network', host, port: Number(port) || 9100 } : {};
+    // App iPhone: hộp thoại in của trình duyệt không có, mặc định in qua IP.
+    if (!c.type && window.HVNativePrinter) c = { type: 'network' };
   }
   return { ...DEFAULTS, ...c };
 }
@@ -57,9 +59,40 @@ const feedOf = () => Math.max(0, Math.min(12, Number(store.settings.inv_feed ?? 
 // ---------- các kiểu kết nối ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Đang chạy trong app iPhone HV Plastics: app gửi thẳng tới máy in IP trong WiFi, không qua máy chủ / Cầu nối in. */
+export function nativePrinter() {
+  const h = window.webkit?.messageHandlers?.hvprint;
+  return window.HVNativePrinter && h ? h : null;
+}
+
+function toBase64(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function sendNative(h, c, bytes) {
+  try {
+    await h.postMessage({ host: String(c.host || '').trim(), port: Number(c.port) || 9100, data: bytes ? toBase64(bytes) : '' });
+  } catch (e) {
+    throw new Error(String(e?.message || e).replace(/^Error:\s*/, ''));
+  }
+}
+
+/** Thử kết nối tới máy in IP (không in gì). */
+export async function pingNetwork(c) {
+  if (!c.host) throw new Error('Chưa nhập địa chỉ IP máy in.');
+  const h = nativePrinter();
+  if (h) return sendNative(h, c, null);
+  return api.post('/api/printer/ping', { host: c.host, port: c.port });
+}
+
 const network = {
   async send(bytes, c) {
     if (!c.host) throw new Error('Chưa nhập địa chỉ IP máy in. Vào Cài đặt › Máy in.');
+    const h = nativePrinter();
+    if (h) return sendNative(h, c, bytes);
     const res = await fetch(`/api/printer/raw?host=${encodeURIComponent(c.host)}&port=${encodeURIComponent(c.port || 9100)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes,
     });
@@ -268,7 +301,9 @@ async function runJob(job) {
     if (c.type === 'network') {
       await confirmBox(`Không in được ${job.label} qua máy in ${c.host || 'WiFi / LAN'}: ${e.message}`, {
         title: 'Lỗi máy in', okLabel: 'Đã hiểu', cancelLabel: 'Đóng',
-        note: 'Kiểm tra: máy in đã bật, còn giấy, cùng mạng WiFi; máy tính chạy Cầu nối in ở cửa hàng đang bật (Cài đặt › Cầu nối in hiện “Đang chạy”). Đơn đã lưu vẫn in lại được ở màn Thanh toán.',
+        note: nativePrinter()
+          ? 'Kiểm tra: máy in đã bật, còn giấy; iPhone đang bắt WiFi của cửa hàng (cùng mạng với máy in); app được phép dùng Mạng cục bộ (Cài đặt iPhone › HV Plastics). Đơn đã lưu vẫn in lại được ở màn Thanh toán.'
+          : 'Kiểm tra: máy in đã bật, còn giấy, cùng mạng WiFi; máy tính chạy Cầu nối in ở cửa hàng đang bật (Cài đặt › Cầu nối in hiện “Đang chạy”). Đơn đã lưu vẫn in lại được ở màn Thanh toán.',
       });
       return null;
     }

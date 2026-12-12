@@ -249,7 +249,7 @@ export function download(filename, blob) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000); // app iPhone tải file chậm hơn trình duyệt
 }
 
 // Đọc số thành chữ tiếng Việt (dùng cho dòng "Bằng chữ" trên hóa đơn).
