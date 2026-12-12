@@ -325,7 +325,7 @@ async function renderAgent() {
     </div>
     <ol class="small muted agent-steps">
       <li>Cài <b>Node.js</b> bản LTS (nodejs.org) trên máy tính ở cửa hàng.</li>
-      <li>Giải nén file vừa tải, bấm đúp <b>Chay cau noi in.bat</b>. Thấy “Đã kết nối máy chủ” là xong.</li>
+      <li>Giải nén file vừa tải vào chỗ cố định (vd: C:\CauNoiIn), bấm đúp <b>Cai tu chay khi bat may.bat</b>. Cầu nối chạy ngầm ngay và tự chạy mỗi khi bật máy; ô trên hiện “Đang chạy” là xong.</li>
       <li>Trên máy bán hàng: Cài đặt máy in › <b>WiFi / LAN</b> › nhập IP máy in › In thử.</li>
     </ol>`;
   box.onclick = async (e) => {

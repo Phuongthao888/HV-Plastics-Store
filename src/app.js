@@ -296,8 +296,37 @@ route('GET', '/api/printer/agent/download', ({ req, res }) => {
   const bat = [
     '@echo off', 'chcp 65001 >nul', 'title Cau noi in HV Plastics', 'cd /d "%~dp0"',
     'where node >nul 2>nul || (echo Chua cai Node.js. Tai ban LTS tai https://nodejs.org roi chay lai file nay. & pause & exit /b 1)',
-    ':loop', 'node agent.js', 'echo.', 'echo Cau noi in da dung. Tu khoi dong lai sau 10 giay (dong cua so de thoat)...',
+    ':loop', 'node agent.js', 'if %errorlevel%==3 (pause & exit /b 0)', 'echo.', 'echo Cau noi in da dung. Tu khoi dong lai sau 10 giay (dong cua so de thoat)...',
     'timeout /t 10 >nul', 'goto loop', '',
+  ].join('\r\n');
+  // Chạy ngầm: vòng lặp tự khởi động lại, cửa sổ ẩn (qua .vbs), nhật ký ở agent.log.
+  const hiddenCmd = [
+    '@echo off', 'cd /d "%~dp0"', ':loop', 'node agent.js --log', 'if %errorlevel%==3 exit /b 0',
+    'ping -n 11 127.0.0.1 >nul', 'goto loop', '',
+  ].join('\r\n');
+  const hiddenVbs = [
+    'Set sh = CreateObject("WScript.Shell")',
+    'd = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)',
+    'sh.CurrentDirectory = d',
+    'sh.Run "cmd /c """"" & d & "\\chay-ngam.cmd""""", 0, False', '',
+  ].join('\r\n');
+  const LNK = "[Environment]::GetFolderPath('Startup') + '\\Cau noi in HV Plastics.lnk'";
+  const stopPs = "Get-CimInstance Win32_Process | ? { ($_.Name -eq 'cmd.exe' -and $_.CommandLine -like '*chay-ngam.cmd*') -or ($_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*--log*') } | % { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+  const install = [
+    '@echo off', 'chcp 65001 >nul', 'title Cai cau noi in tu chay khi bat may', 'cd /d "%~dp0"',
+    'where node >nul 2>nul || (echo Chua cai Node.js. Tai ban LTS tai https://nodejs.org roi chay lai file nay. & pause & exit /b 1)',
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(${LNK}); $s.TargetPath = 'wscript.exe'; $s.Arguments = '\\"%~dp0chay-ngam.vbs\\"'; $s.WorkingDirectory = '%~dp0'; $s.Description = 'Cau noi in HV Plastics (chay ngam)'; $s.Save()"`,
+    'if errorlevel 1 (echo Khong tao duoc loi tat tu chay. & pause & exit /b 1)',
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "${stopPs}"`,
+    'start "" wscript.exe "%~dp0chay-ngam.vbs"',
+    'echo.', 'echo Da cai xong. Cau noi in dang chay ngam va se tu chay moi khi bat may tinh.',
+    'echo Kiem tra: trong ung dung vao Cai dat ^> Cau noi in, thay "Dang chay" la duoc.',
+    'echo Khong di chuyen hay xoa thu muc nay. Muon go: chay "Go tu chay.bat".', 'echo.', 'pause', '',
+  ].join('\r\n');
+  const uninstall = [
+    '@echo off', 'chcp 65001 >nul', 'title Go cau noi in tu chay',
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item -LiteralPath (${LNK}) -ErrorAction SilentlyContinue; ${stopPs}"`,
+    'echo Da tat cau noi in chay ngam va bo tu chay khi bat may.', 'pause', '',
   ].join('\r\n');
   const guide = [
     'CẦU NỐI IN HV PLASTICS',
@@ -306,11 +335,14 @@ route('GET', '/api/printer/agent/download', ({ req, res }) => {
     '',
     '1. Cài Node.js bản LTS trên một máy tính Windows ở cửa hàng: https://nodejs.org',
     '2. Giải nén thư mục này ra ổ đĩa (vd: C:\\CauNoiIn).',
-    '3. Bấm đúp "Chay cau noi in.bat". Cửa sổ hiện "Đã kết nối máy chủ" là xong.',
+    '3. Bấm đúp "Cai tu chay khi bat may.bat". Cầu nối chạy ngầm ngay (không có cửa sổ)',
+    '   và tự chạy lại mỗi khi bật máy tính. Trong ứng dụng: Cài đặt > Cầu nối in hiện "Đang chạy" là xong.',
     '4. Trên điện thoại / máy tính bán hàng: Cài đặt máy in > WiFi / LAN > nhập IP máy in > In thử.',
     '',
-    'Tự chạy khi bật máy: nhấn Win + R, gõ shell:startup, Enter, rồi tạo lối tắt (shortcut)',
-    'tới "Chay cau noi in.bat" trong thư mục vừa mở.',
+    'Sau khi cài, không di chuyển hay xóa thư mục này (lối tắt tự chạy trỏ vào đây).',
+    'Nhật ký in: file agent.log trong thư mục này.',
+    'Gỡ tự chạy: bấm đúp "Go tu chay.bat".',
+    'Muốn xem trực tiếp trong cửa sổ (để dò lỗi): chạy "Go tu chay.bat" trước, rồi "Chay cau noi in.bat".',
     '',
     'Máy tính này phải bật và cùng mạng WiFi/LAN với máy in.',
     'File config.json chứa mã bí mật của cửa hàng: không gửi cho người khác.',
@@ -321,6 +353,10 @@ route('GET', '/api/printer/agent/download', ({ req, res }) => {
     { name: 'CauNoiIn/agent.js', data: fs.readFileSync(path.join(ROOT, 'print-agent', 'agent.js')) },
     { name: 'CauNoiIn/config.json', data: config },
     { name: 'CauNoiIn/Chay cau noi in.bat', data: bat },
+    { name: 'CauNoiIn/Cai tu chay khi bat may.bat', data: install },
+    { name: 'CauNoiIn/Go tu chay.bat', data: uninstall },
+    { name: 'CauNoiIn/chay-ngam.cmd', data: hiddenCmd },
+    { name: 'CauNoiIn/chay-ngam.vbs', data: hiddenVbs },
     { name: 'CauNoiIn/HUONG DAN.txt', data: '\ufeff' + guide },
   ]);
   res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="CauNoiIn-HVPlastics.zip"', 'Cache-Control': 'no-store' });

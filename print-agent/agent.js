@@ -9,8 +9,18 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CONFIG = path.join(__dirname, 'config.json');
+// Chạy ngầm (khi bật máy): không có cửa sổ, ghi nhật ký ra agent.log cạnh file này.
+const LOG = process.argv.includes('--log') ? path.join(__dirname, 'agent.log') : null;
+const LOCK_PORT = 47913; // mỗi máy chỉ chạy một cầu nối: chiếm cổng này trên 127.0.0.1
+
+if (LOG) {
+  try { if (fs.statSync(LOG).size > 1024 * 1024) fs.renameSync(LOG, path.join(__dirname, 'agent.old.log')); } catch { /* chưa có */ }
+  const write = (...a) => { try { fs.appendFileSync(LOG, a.join(' ') + '\n'); } catch { /* bỏ qua */ } };
+  console.log = write;
+  console.error = write;
+}
 
 function loadConfig() {
   let c = {};
@@ -68,11 +78,25 @@ async function api(method, url, body, timeoutMs) {
   return data;
 }
 
+/** Đã có cầu nối khác chạy trên máy này (vd: đang chạy ngầm) thì thoát với mã 3. */
+function lockInstance() {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.on('error', (e) => {
+      if (e.code !== 'EADDRINUSE') return resolve();
+      console.log('Cầu nối in đã đang chạy trên máy này (có thể đang chạy ngầm). Không mở thêm.');
+      process.exit(3);
+    });
+    srv.listen(LOCK_PORT, '127.0.0.1', () => { srv.unref(); resolve(); });
+  });
+}
+
 async function main() {
-  console.log(`Cầu nối in HV Plastics ${VERSION}`);
+  await lockInstance();
+  console.log(`${LOG ? `\n[${new Date().toLocaleString('vi-VN')}] ` : ''}Cầu nối in HV Plastics ${VERSION}`);
   console.log(`  Máy chủ: ${cfg.server}`);
   console.log(`  Tên máy: ${cfg.name}`);
-  console.log('  Giữ cửa sổ này mở để in. Đóng cửa sổ là ngừng in qua WiFi/LAN.\n');
+  console.log(LOG ? '  Đang chạy ngầm (tự chạy khi bật máy).' : '  Giữ cửa sổ này mở để in. Đóng cửa sổ là ngừng in qua WiFi/LAN.\n');
   let failures = 0;
   let connected = false;
   for (;;) {

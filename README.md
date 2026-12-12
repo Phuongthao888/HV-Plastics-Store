@@ -135,7 +135,7 @@ Tên cửa hàng, tiêu đề hóa đơn và lời chào cuối bill sửa ở p
 - **WiFi / LAN in từ mọi thiết bị**: máy chủ trên Internet không với tới mạng nội bộ của cửa hàng, nên cần **Cầu nối in**: một chương trình nhỏ chạy trên một máy tính Windows ở cửa hàng (cùng mạng với máy in). Nó hỏi máy chủ liên tục để nhận lệnh in rồi chuyển tới máy in; chỉ kết nối đi ra nên không cần mở cổng router, và mọi thiết bị (kể cả iPhone) đều in được.
   1. Cài [Node.js](https://nodejs.org) bản LTS trên máy tính đó.
   2. Chủ cửa hàng vào **Cài đặt → Cầu nối in → Tải Cầu nối in (.zip)**. Gói đã có sẵn địa chỉ máy chủ và mã bí mật.
-  3. Giải nén, bấm đúp `Chay cau noi in.bat`. Thấy "Đã kết nối máy chủ" là xong. Muốn tự chạy khi bật máy: tạo lối tắt tới file .bat trong thư mục `shell:startup`.
+  3. Giải nén vào chỗ cố định (vd: `C:\CauNoiIn`), bấm đúp `Cai tu chay khi bat may.bat`. Cầu nối chạy ngầm ngay (không có cửa sổ) và tự chạy mỗi khi bật máy (lối tắt trong thư mục Startup của Windows). Cài đặt › Cầu nối in hiện "Đang chạy" là xong. Nhật ký ở `agent.log`; gỡ bằng `Go tu chay.bat`. Mỗi máy chỉ chạy một cầu nối: mở thêm `Chay cau noi in.bat` khi đang chạy ngầm sẽ báo đã chạy rồi thoát.
   4. Trên máy bán hàng chọn kiểu **WiFi / LAN**, nhập IP máy in, bấm **In thử**.
 - Cầu nối in hỏi máy chủ mỗi 25 giây nên dịch vụ Render gói Free sẽ không ngủ khi máy tính cầu nối đang bật (vẫn trong hạn 750 giờ/tháng của gói Free cho một dịch vụ).
 - Lộ file `config.json`: bấm **Tạo mã mới** rồi tải lại gói. Mã nằm trong dữ liệu ứng dụng (đồng bộ lên Google Sheet), không cần đặt biến môi trường.
