@@ -78,7 +78,7 @@ export function openPrinterSetup(onSaved) {
             ${[1, 2, 3].map((n) => `<option${Number(c.copies) === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
         </div>
         <label class="check"><input type="checkbox" data-k="cut"${c.cut ? ' checked' : ''}> Tự cắt giấy sau khi in (máy có dao cắt)</label>
-        <label class="check"><input type="checkbox" data-k="fallback"${c.fallback ? ' checked' : ''}> Khi in lỗi, hỏi để in qua trình duyệt</label>` : ''}`;
+        ${c.type !== 'network' ? `<label class="check"><input type="checkbox" data-k="fallback"${c.fallback ? ' checked' : ''}> Khi in lỗi, hỏi để in qua trình duyệt</label>` : ''}` : ''}`;
   };
 
   const read = () => {

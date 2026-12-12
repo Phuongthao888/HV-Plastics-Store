@@ -264,6 +264,14 @@ async function runJob(job) {
         return null;
       }
     }
+    // Máy in IP: khổ giấy và cách in đã cài cho máy in, không mở hộp thoại in của trình duyệt (in ra sai khổ).
+    if (c.type === 'network') {
+      await confirmBox(`Không in được ${job.label} qua máy in ${c.host || 'WiFi / LAN'}: ${e.message}`, {
+        title: 'Lỗi máy in', okLabel: 'Đã hiểu', cancelLabel: 'Đóng',
+        note: 'Kiểm tra: máy in đã bật, còn giấy, cùng mạng WiFi; máy tính chạy Cầu nối in ở cửa hàng đang bật (Cài đặt › Cầu nối in hiện “Đang chạy”). Đơn đã lưu vẫn in lại được ở màn Thanh toán.',
+      });
+      return null;
+    }
     if (c.type !== 'browser' && c.fallback) {
       const ok = await confirmBox(`Không in được qua ${PRINTER_TYPES[c.type].short}: ${e.message}`, {
         title: 'Lỗi máy in', okLabel: 'In qua trình duyệt', cancelLabel: 'Bỏ qua',
