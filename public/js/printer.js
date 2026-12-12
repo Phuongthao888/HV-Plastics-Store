@@ -345,7 +345,10 @@ export function printDocument(html, { title = 'Hóa đơn', settings = store.set
     const go = () => {
       const win = frame.contentWindow;
       const h = Math.ceil((doc.documentElement.scrollHeight * 25.4) / 96) + 2;
-      doc.querySelector('style[data-page]').textContent = `@page { size: ${roll.paper}mm ${Math.max(h, 30)}mm; margin: 0; }`;
+      // Trang luôn dọc (dài ≥ rộng): bill ngắn trên khổ rộng sẽ khiến trình duyệt tự xoay ngang,
+      // in nội dung nhỏ giữa trang ngang kèm đầu/chân trang (ngày giờ, địa chỉ web).
+      const pageH = Math.max(h, roll.paper + 1, 30);
+      doc.querySelector('style[data-page]').textContent = `@page { size: ${roll.paper}mm ${pageH}mm; margin: 0; }`;
       // Giữ iframe tới khi in xong (trình duyệt di động in bất đồng bộ); không chờ afterprint để khỏi treo giao diện.
       const cleanup = () => setTimeout(() => frame.remove(), 500);
       win.addEventListener('afterprint', cleanup, { once: true });
