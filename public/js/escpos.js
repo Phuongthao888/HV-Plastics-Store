@@ -362,8 +362,6 @@ export function testCanvas(settings, label, width = dotsFor(settings)) {
     p.lr('Khổ giấy:', `${paperSpec(settings).label} · ${w} điểm`);
     p.lr('Thời gian:', new Date().toLocaleString('vi-VN'));
     p.sep();
-    p.text('Tiếng Việt có dấu: ăâđêôơư ĂÂĐÊÔƠƯ', {});
-    p.text('Ạ Ả Ã Ấ Ầ Ẩ Ẫ Ậ Ắ Ằ Ẳ Ẵ Ặ', {});
     p.lr('Thau nhựa tròn 40cm', '35.000');
     p.sep();
     // Thước kẻ kiểm tra lề: vạch đen đủ bề rộng.
