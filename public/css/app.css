@@ -606,3 +606,18 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
   .table { font-size: 13.5px; }
 }
 @media (min-width: 761px) and (max-width: 860px) { .table th, .table td { padding-left: 4px; padding-right: 4px; } }
+
+/* Nút quay lại trên thanh bên: chỉ cho iPad / máy tính bảng cảm ứng (app iPhone trên iPad không có nút Back của trình duyệt). */
+.nav-back { display: none; }
+@media (pointer: coarse) and (min-width: 761px) {
+  .nav-back:not([hidden]) {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: -8px 0 10px; padding: 9px 10px;
+    border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .nav-back:active { background: var(--hover); }
+  .nav-back svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+}
+@media (pointer: coarse) and (min-width: 761px) and (max-width: 1100px) {
+  /* Cột biểu tượng: chữ nhỏ dưới biểu tượng giống các mục menu. */
+  .nav-back:not([hidden]) { flex-direction: column; gap: 3px; font-size: 11px; line-height: 1.2; padding: 8px 2px; text-align: center; justify-content: center; }
+}

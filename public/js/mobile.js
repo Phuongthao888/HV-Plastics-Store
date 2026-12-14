@@ -21,18 +21,18 @@ function trackDepth() {
     depth += 1;
     history.replaceState({ ...(st || {}), hvDepth: depth }, '');
   }
-  const back = $('#back-btn');
-  if (back) back.hidden = depth <= 0;
+  for (const b of $$('#back-btn, #back-btn-side')) b.hidden = depth <= 0;
 }
 
 function initBack() {
-  $('#back-btn')?.addEventListener('click', () => {
+  const goBack = () => {
     // Đang mở hộp thoại hoặc menu: đóng trước, chưa rời màn hình.
     const open = $$('.modal-backdrop');
     if (open.length) { open[open.length - 1].querySelector('[data-x]')?.click(); return; }
     if (document.body.classList.contains('drawer-open')) { setDrawer(false); return; }
     if (depth > 0) history.back();
-  });
+  };
+  for (const b of $$('#back-btn, #back-btn-side')) b.addEventListener('click', goBack);
 }
 
 /** Cập nhật tiêu đề thanh trên cùng theo màn hình đang mở, nút quay lại, và đóng menu. */
