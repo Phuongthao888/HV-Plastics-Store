@@ -1,7 +1,7 @@
 // Dựng hóa đơn HTML — dùng chung cho xem trước khi tạo đơn, xem lại đơn và bản in.
 import { esc, fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
 import { store } from './store.js';
-import { paperClass, paperStyle, shows, oldPrice, phoneLines } from './paper.js';
+import { paperClass, paperStyle, shows, oldPrice, oldTotal, phoneLines } from './paper.js';
 
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
 
@@ -23,9 +23,9 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
   const ncol = lines && !editable ? 4 : unitCol ? 4 : 3;
   const widths = editable ? [16, 31, 27, 26] : unitCol ? [19, 14, 33, 34] : [20, 40, 40];
   const colgroup = lines && !editable ? '' : `<colgroup>${widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>`;
-  // Đơn giá: được giảm thì chỉ ghi giá niêm yết gạch ngang; thành tiền đã tính theo giá giảm.
+  // Đơn giá: được giảm thì ghi giá niêm yết × số lượng gạch ngang; thành tiền đã tính theo giá giảm.
   const priceHtml = (it) => {
-    const old = oldPrice(it);
+    const old = oldTotal(it);
     return old !== null ? `<s>${money(old)}</s>` : money(it.price);
   };
 
@@ -52,8 +52,8 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
       // Được giảm giá: ô đơn giá hiện giá niêm yết gạch ngang (thành tiền đã theo giá giảm); bấm vào để sửa lại giá.
       const old = oldPrice(it);
       const priceCell = priceEditable(it)
-        ? `<button type="button" class="inv-struck" data-show-price title="Bấm để sửa giá"${old === null ? ' hidden' : ''}><s>${old === null ? '' : money(old)}</s></button><input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá"${old === null ? '' : ' hidden'}>`
-        : `<span class="inv-locked" title="Bật “Chỉnh sửa giá thủ công” để đổi giá">${old === null ? money(it.price) : `<s>${money(old)}</s>`}</span>`;
+        ? `<button type="button" class="inv-struck" data-show-price title="Bấm để sửa giá"${old === null ? ' hidden' : ''}><s>${old === null ? '' : money(oldTotal(it))}</s></button><input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá"${old === null ? '' : ' hidden'}>`
+        : `<span class="inv-locked" title="Bật “Chỉnh sửa giá thủ công” để đổi giá">${old === null ? money(it.price) : `<s>${money(oldTotal(it))}</s>`}</span>`;
       // Tên: ô nhiều dòng tự giãn theo nội dung, tên dài xuống dòng thay vì bị cắt.
       return `<tr data-i="${i}" class="inv-name-row">
         <td colspan="4"><div class="inv-name-line"><textarea class="inv-input name" data-f="name" rows="1" aria-label="Tên sản phẩm">${esc(it.name)}</textarea>
@@ -121,7 +121,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
 /** Dòng ghi chú dưới tên khi soạn đơn: giảm bao nhiêu so với giá niêm yết. */
 export function discountNote(it) {
   const old = oldPrice(it);
-  return old !== null ? `<div class="inv-custom">Giảm giá ${money(old - (Number(it.price) || 0))}</div>` : '';
+  return old !== null ? `<div class="inv-custom">Giảm giá ${money((old - (Number(it.price) || 0)) * (Number(it.qty) || 0))}</div>` : '';
 }
 
 function nowStr() {

@@ -3,7 +3,7 @@ import { $, $$, esc, fmtMoney, fmtNum, parseNum, norm, toast, modal, confirmBox,
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice, discountNote } from '../invoice.js';
-import { oldPrice } from '../paper.js';
+import { oldPrice, oldTotal } from '../paper.js';
 import { printOrder } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
@@ -434,7 +434,7 @@ function syncStruck(inp) {
   const old = oldPrice(it);
   btn.hidden = old === null;
   inp.hidden = old !== null;
-  if (old !== null) btn.firstElementChild.textContent = fmtNum(old);
+  if (old !== null) btn.firstElementChild.textContent = fmtNum(oldTotal(it));
 }
 
 function bindManual() {
@@ -656,11 +656,10 @@ function renderInvoiceBox() {
       const n = parseNum(inp.value);
       it[inp.dataset.f] = Number.isNaN(n) ? 0 : n;
       $('[data-amount]', tr).textContent = new Intl.NumberFormat('vi-VN').format(Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)));
-      if (inp.dataset.f === 'price') {
-        const i = tr.dataset.i;
-        const disc = $(`tr[data-i="${i}"] [data-disc]`, box);
-        if (disc) disc.innerHTML = discountNote(it);
-      }
+      const disc = $(`tr[data-i="${tr.dataset.i}"] [data-disc]`, box);
+      if (disc) disc.innerHTML = discountNote(it);
+      const struck = $('[data-show-price] s', tr);
+      if (struck && oldTotal(it) !== null) struck.textContent = fmtNum(oldTotal(it));
       refreshTotals();
       renderPriceHint();
     }

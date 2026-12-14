@@ -65,3 +65,9 @@ export function oldPrice(it) {
 export function phoneLines(str) {
   return String(str ?? '').split(/\s+[-–|]\s+|[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 }
+
+/** Được giảm giá: giá niêm yết nhân số lượng (số gạch ngang ở cột Đơn giá); không thì null. */
+export function oldTotal(it) {
+  const old = oldPrice(it);
+  return old === null ? null : Math.round(old * (Number(it.qty) || 0));
+}
