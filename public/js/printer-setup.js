@@ -75,8 +75,6 @@ export function openPrinterSetup(onSaved) {
             <option value="auto"${c.width === 'auto' ? ' selected' : ''}>Theo khổ giấy trong Cài đặt (${esc(paperSpec(store.settings).label)})</option>
             <option value="80"${c.width === '80' ? ' selected' : ''}>80mm (576 điểm)</option>
             <option value="58"${c.width === '58' ? ' selected' : ''}>58mm (384 điểm)</option></select></label>
-          <label class="field"><span>Số liên mỗi lần in</span><select class="select" data-k="copies">
-            ${[1, 2, 3].map((n) => `<option${Number(c.copies) === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
         </div>
         <label class="check"><input type="checkbox" data-k="cut"${c.cut ? ' checked' : ''}> Tự cắt giấy sau khi in (máy có dao cắt)</label>
         ${c.type !== 'network' ? `<label class="check"><input type="checkbox" data-k="fallback"${c.fallback ? ' checked' : ''}> Khi in lỗi, hỏi để in qua trình duyệt</label>` : ''}` : ''}`;

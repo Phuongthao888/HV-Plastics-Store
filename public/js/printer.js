@@ -8,7 +8,7 @@
 import { api } from './api.js';
 import { store } from './store.js';
 import { renderInvoice } from './invoice.js';
-import { toast, confirmBox } from './utils.js';
+import { toast, confirmBox, modal, esc, $ } from './utils.js';
 import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor, slipCanvas, slipTextBytes } from './escpos.js';
 import { paperSpec, paperClass, paperStyle } from './paper.js';
 
@@ -321,13 +321,57 @@ async function runJob(job) {
 }
 
 // ---------- in hóa đơn ----------
-export function printOrder(order) {
+const MAX_COPIES = 5;
+
+/** Hộp hỏi số bản in (mặc định 1, nút − / +). Trả về số bản, hoặc null khi bấm Hủy. */
+export function askCopies(label) {
+  return new Promise((resolve) => {
+    let result = null;
+    const body = document.createElement('form');
+    body.innerHTML = `<p style="margin:0 0 12px">In ${esc(label)}</p>
+      <div class="row" style="justify-content:center">
+        <span class="bold">Số bản in</span>
+        <div class="stepper stepper-lg">
+          <button type="button" data-step="-1" aria-label="Giảm số bản">−</button>
+          <input name="copies" value="1" inputmode="numeric" aria-label="Số bản in" autocomplete="off">
+          <button type="button" data-step="1" aria-label="Tăng số bản">+</button>
+        </div>
+      </div>
+      <p class="small muted" style="margin:10px 0 0;text-align:center">Tối đa ${MAX_COPIES} bản mỗi lần.</p>`;
+    const inp = body.copies;
+    const val = () => Math.max(1, Math.min(MAX_COPIES, Math.round(Number(inp.value) || 1)));
+    body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-step]');
+      if (b) inp.value = Math.max(1, Math.min(MAX_COPIES, val() + Number(b.dataset.step)));
+    });
+    inp.addEventListener('focus', () => inp.select());
+    inp.addEventListener('blur', () => { inp.value = val(); });
+    const dlg = modal({
+      title: 'In hóa đơn',
+      body,
+      actions: [
+        { label: 'Hủy' },
+        { label: 'In', cls: 'btn-primary', onClick: () => { result = val(); } },
+      ],
+      onClose: () => resolve(result),
+    });
+    body.addEventListener('submit', (e) => { e.preventDefault(); $('.modal-foot .btn-primary', dlg.el)?.click(); });
+    // Nút In được chọn sẵn: bấm Enter là in luôn 1 bản.
+    setTimeout(() => $('.modal-foot .btn-primary', dlg.el)?.focus(), 40);
+  });
+}
+
+/** opts.ask: hỏi số bản trước khi in (mặc định có). */
+export async function printOrder(order, { ask = true } = {}) {
   const mark = () => (order.id ? api.post(`/api/orders/${order.id}/printed`) : true); // bill mẫu: không có id
+  const copies = ask ? await askCopies(`hóa đơn ${order.code || ''}`.trim()) : 1;
+  if (!copies) return null;
   return runJob({
-    label: `hóa đơn ${order.code}`,
-    makeBytes: (c) => orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies: c.copies, width: widthOf(c), feed: feedOf() }),
+    label: copies > 1 ? `${copies} bản hóa đơn ${order.code}` : `hóa đơn ${order.code}`,
+    makeBytes: (c) => orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies, width: widthOf(c), feed: feedOf() }),
     viaBrowser: async () => {
-      await printDocument(renderInvoice(order));
+      const one = renderInvoice(order);
+      await printDocument(Array.from({ length: copies }, () => one).join('<div style="border-top:1px dashed #000;margin:12px 0"></div>'));
       return mark();
     },
     onDone: mark,

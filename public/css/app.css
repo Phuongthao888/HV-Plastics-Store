@@ -657,3 +657,13 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
   .ib-modal .ib-actions .spacer { display: none; }
   .ib-modal .ib-actions > .small { flex-basis: 100%; }
 }
+
+/* ---------- Nút tăng giảm (− số +) ---------- */
+.stepper { display: inline-flex; align-items: stretch; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.stepper button { border: 0; background: var(--hover); color: var(--text); width: 32px; font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer; touch-action: manipulation; user-select: none; }
+.stepper button:active { background: var(--border-strong); }
+.stepper input { width: 48px; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); text-align: center; font: inherit; font-weight: 700; background: transparent; color: var(--text); padding: 6px 2px; }
+.stepper input:focus { outline: none; background: var(--hover); }
+.stepper-lg button { width: 44px; min-height: 44px; font-size: 22px; }
+.stepper-lg input { width: 64px; font-size: 20px; }
+.row > .stepper-lg { margin-left: 12px; }
