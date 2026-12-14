@@ -57,8 +57,8 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
       <tr data-i="${i}">
         <td></td>
         <td class="c inv-unit">${esc(it.unit || '')}</td>
-        <td class="c" style="width:56px"><input class="inv-input" data-f="qty" value="${esc(fmtNum(it.qty))}" inputmode="decimal" aria-label="Số lượng"></td>
-        <td class="r" style="width:88px">${oldLine}${priceCell}</td>
+        <td class="c"><div class="stepper"><button type="button" data-qstep="-1" aria-label="Giảm số lượng" tabindex="-1">−</button><input class="inv-input" data-f="qty" value="${esc(fmtNum(it.qty))}" inputmode="decimal" aria-label="Số lượng"><button type="button" data-qstep="1" aria-label="Tăng số lượng" tabindex="-1">+</button></div></td>
+        <td class="r" style="width:76px">${oldLine}${priceCell}</td>
         <td class="r" data-amount>${money(amount)}</td>
         <td></td>
       </tr>`;

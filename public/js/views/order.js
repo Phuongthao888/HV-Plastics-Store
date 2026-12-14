@@ -638,6 +638,18 @@ function renderInvoiceBox() {
     saveDraft();
   };
   box.onclick = (e) => {
+    // Nút − / + số lượng: đổi giá trị ô rồi cho chạy chung đường cập nhật với khi gõ tay.
+    const step = e.target.closest('[data-qstep]');
+    if (step) {
+      const inp = $('input[data-f="qty"]', step.parentElement);
+      const it = draft.items[Number(step.closest('tr').dataset.i)];
+      if (!inp || !it) return;
+      const next = Math.round(((Number(it.qty) || 0) + Number(step.dataset.qstep)) * 1000) / 1000;
+      if (next <= 0) return toast('Số lượng tối thiểu là 1. Bấm × để bỏ sản phẩm.');
+      inp.value = fmtNum(next);
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     const del = e.target.closest('[data-del]');
     if (!del) return;
     const i = Number(del.closest('tr').dataset.i);
