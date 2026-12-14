@@ -3,7 +3,7 @@
 //   và mã QR trên mọi máy in ESC/POS, không phụ thuộc bảng mã của máy.
 // - Chế độ chữ: gửi văn bản bỏ dấu, nhanh hơn, dùng khi máy in không in được ảnh.
 import { fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
-import { paperSpec, shows } from './paper.js';
+import { paperSpec, shows, oldPrice } from './paper.js';
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -59,6 +59,11 @@ function pen(ctx, width, scale = 1) {
     if (cur) lines.push(cur);
     return lines;
   };
+  // Gạch ngang chữ vừa vẽ (giá niêm yết khi giảm giá).
+  const strike = (x, w, size) => {
+    const t = Math.max(1, Math.round(2 * k));
+    ctx.fillRect(x, y + Math.round(base * size * 0.55), w, t);
+  };
   const p = {
     k, width, get y() { return y; },
     gap(h) { y += Math.round(h * k); },
@@ -79,6 +84,19 @@ function pen(ctx, width, scale = 1) {
       ctx.font = font(size, bold);
       ctx.textBaseline = 'top';
       const rw = ctx.measureText(right).width;
+      if (Array.isArray(left)) {
+        // Các đoạn chữ liền nhau, đoạn { s: true } bị gạch ngang.
+        let x = pad + indent;
+        for (const seg of left) {
+          const w = ctx.measureText(seg.t).width;
+          ctx.fillText(seg.t, x, y);
+          if (seg.s) strike(x, w, size);
+          x += w;
+        }
+        ctx.fillText(right, width - pad - rw, y);
+        y += lineH(size);
+        return;
+      }
       const lines = wrap(left, width - pad * 2 - indent - rw - 10 * k);
       lines.forEach((line, i) => {
         ctx.fillText(line, pad + indent, y);
@@ -93,16 +111,24 @@ function pen(ctx, width, scale = 1) {
       const ws = widths.map((w) => Math.round(w * k));
       const firstW = width - pad * 2 - ws.reduce((a, b) => a + b, 0);
       const lines = wrap(first, firstW - 6 * k);
+      // Ô { v, old }: giá bán ở dòng đầu, giá niêm yết gạch ngang ở dòng dưới.
+      const hasOld = rest.some((t) => t && typeof t === 'object' && t.old);
+      if (hasOld && lines.length < 2) lines.push('');
       lines.forEach((line, i) => {
-        ctx.fillText(line, pad, y);
-        if (i === 0) {
-          let x = pad + firstW;
-          rest.forEach((t, j) => {
-            x += ws[j];
-            const tw = ctx.measureText(String(t)).width;
-            ctx.fillText(String(t), x - tw, y);
-          });
-        }
+        ctx.font = font(size, bold);
+        if (line) ctx.fillText(line, pad, y);
+        let x = pad + firstW;
+        rest.forEach((t, j) => {
+          x += ws[j];
+          const obj = t && typeof t === 'object';
+          const str = i === 0 ? String(obj ? t.v : t) : i === 1 && obj && t.old ? String(t.old) : '';
+          if (!str) return;
+          const sz = i === 0 ? size : size * 0.85;
+          ctx.font = font(sz, i === 0 && bold);
+          const tw = ctx.measureText(str).width;
+          ctx.fillText(str, x - tw, y);
+          if (i === 1) strike(x - tw, tw, sz);
+        });
         y += lineH(size);
       });
     },
@@ -147,7 +173,7 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   const spec = paperSpec(s);
   const p = pen(ctx, width, spec.scale);
   const show = (key) => shows(s, key);
-  const unit = (it) => (show('inv_show_unit') && it.unit ? ` (${it.unit})` : '');
+  const showUnit = show('inv_show_unit');
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.fillStyle = '#000';
@@ -167,14 +193,21 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   p.sep();
   if (s.inv_layout === 'lines') {
     for (const it of m.items) {
-      p.text(it.name + unit(it), { bold: true });
-      p.lr(`${fmtNum(it.qty)} x ${money(it.price)}`, money(it.amount), { indent: 20 * p.k });
+      p.text(it.name, { bold: true });
+      const old = oldPrice(it);
+      const head = `${fmtNum(it.qty)}${showUnit && it.unit ? ' ' + it.unit : ''} x `;
+      p.lr(old !== null ? [{ t: head }, { t: money(old), s: true }, { t: ' ' + money(it.price) }] : head + money(it.price), money(it.amount), { indent: 20 * p.k });
     }
   } else {
-    const W = [64, 116, 128];
-    p.cells('Sản phẩm', ['SL', 'Đơn giá', 'T.Tiền'], W, { bold: true, size: 0.9 });
+    // Sản phẩm | ĐVT | SL | Đơn giá | T.Tiền (bề rộng theo khổ 576 điểm).
+    const W = showUnit ? [68, 56, 112, 124] : [64, 116, 128];
+    const price = (it) => { const old = oldPrice(it); return old !== null ? { v: money(it.price), old: money(old) } : money(it.price); };
+    p.cells('Sản phẩm', showUnit ? ['ĐVT', 'SL', 'Đơn giá', 'T.Tiền'] : ['SL', 'Đơn giá', 'T.Tiền'], W, { bold: true, size: 0.9 });
     p.rule();
-    for (const it of m.items) p.cells(it.name + unit(it), [fmtNum(it.qty), money(it.price), money(it.amount)], W);
+    for (const it of m.items) {
+      const rest = [fmtNum(it.qty), price(it), money(it.amount)];
+      p.cells(it.name, showUnit ? [it.unit || '', ...rest] : rest, W);
+    }
   }
   p.sep();
   if (show('inv_show_qty')) p.lr('Tổng số lượng:', fmtNum(m.totalQty));
@@ -286,9 +319,11 @@ function textBytes(order, settings) {
   }
   sep();
   if (settings.inv_layout !== 'lines' && W >= 40) {
-    // Bảng: tên | SL | Đơn giá | T.Tiền; tên dài thì in số ở dòng tên cuối.
-    const cq = 5; const cp = 10; const ca = 11; const cn = W - cq - cp - ca;
-    const row = (n, q, pr, a) => {
+    // Bảng: tên | (ĐVT) | SL | Đơn giá | T.Tiền; tên dài thì in số ở dòng tên cuối.
+    // Giấy hẹp (< 48 ký tự) không đủ chỗ cột ĐVT: in ĐVT sau tên.
+    const uCol = show('inv_show_unit') && W >= 48;
+    const cu = uCol ? 6 : 0; const cq = 5; const cp = 10; const ca = 11; const cn = W - cu - cq - cp - ca;
+    const row = (n, u, q, pr, a) => {
       // Tên xuống dòng theo từ, mỗi dòng tối đa cn - 1 ký tự.
       const parts = [];
       let cur = '';
@@ -299,14 +334,21 @@ function textBytes(order, settings) {
         }
       }
       parts.push(cur);
-      parts.forEach((t, i) => line(i === parts.length - 1 ? t.padEnd(cn) + String(q).padStart(cq) + String(pr).padStart(cp) + String(a).padStart(ca) : t));
+      const uc = cu ? (' ' + stripAccents(u).slice(0, cu - 1)).padEnd(cu) : '';
+      parts.forEach((t, i) => line(i === parts.length - 1 ? t.padEnd(cn) + uc + String(q).padStart(cq) + String(pr).padStart(cp) + String(a).padStart(ca) : t));
     };
-    bold(true); row('San pham', 'SL', 'Don gia', 'T.Tien'); bold(false);
-    for (const it of m.items) row(it.name + unit(it), fmtNum(it.qty), money(it.price), money(it.amount));
+    bold(true); row('San pham', 'DVT', 'SL', 'Don gia', 'T.Tien'); bold(false);
+    for (const it of m.items) {
+      row(uCol ? it.name : it.name + unit(it), it.unit || '', fmtNum(it.qty), money(it.price), money(it.amount));
+      // Chữ thường không gạch ngang được: ghi giá niêm yết dưới đơn giá.
+      const old = oldPrice(it);
+      if (old !== null) lr('', `(giam tu ${money(old)})`, W - ca);
+    }
   } else {
     for (const it of m.items) {
-      line(it.name + unit(it));
-      lr(`  ${fmtNum(it.qty)} x ${money(it.price)}`, money(it.amount));
+      const old = oldPrice(it);
+      line(it.name);
+      lr(`  ${fmtNum(it.qty)}${show('inv_show_unit') && it.unit ? ' ' + it.unit : ''} x ${money(it.price)}${old !== null ? ` (giam tu ${money(old)})` : ''}`, money(it.amount));
     }
   }
   sep();

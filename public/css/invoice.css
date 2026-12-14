@@ -16,6 +16,10 @@
 .inv-table .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .inv-table .c { text-align: center; white-space: nowrap; }
 .inv-table .inv-unit { font-size: .88em; }
+.inv-table .inv-old { font-size: .85em; color: #555; text-decoration: line-through; }
+.inv-table [data-old] .inv-old { display: block; padding-right: 4px; }
+.inv-table th { white-space: nowrap; }
+.invoice tr[data-i]:not(.inv-name-row) td { vertical-align: bottom; }
 .inv-total { display: flex; justify-content: space-between; font-size: 1.25em; font-weight: 800; margin-top: 4px; }
 .inv-words { font-style: italic; font-size: .92em; margin-top: 2px; }
 .inv-row { display: flex; justify-content: space-between; gap: 8px; }
@@ -42,7 +46,7 @@
 .invoice .inv-del { border: 0; background: none; cursor: pointer; color: #999; padding: 0 2px; font-size: 15px; line-height: 1; }
 .invoice .inv-del:hover { color: #c00; }
 .invoice .inv-warn { color: #b45309; font-size: .85em; }
-.invoice .inv-custom { color: #1d4ed8; font-size: .85em; }
+.invoice .inv-custom { color: #15803d; font-size: .85em; font-weight: 600; }
 .invoice .inv-locked { display: inline-block; padding: 1px 3px; font-variant-numeric: tabular-nums; cursor: not-allowed; }
 .invoice .inv-empty { text-align: center; color: #888; padding: 18px 0; }
 

@@ -53,3 +53,10 @@ export function paperStyle(s) {
   const p = paperSpec(s);
   return `width:${p.print + 4}mm;font-size:${((p.small ? 11 : 12) * p.scale).toFixed(1)}px`;
 }
+
+/** Giá niêm yết cao hơn giá bán (được giảm giá) → trả về giá niêm yết để gạch ngang; không thì null. */
+export function oldPrice(it) {
+  if (it.list_price === null || it.list_price === undefined || it.list_price === '') return null;
+  const lp = Number(it.list_price);
+  return Number.isFinite(lp) && lp > (Number(it.price) || 0) ? lp : null;
+}

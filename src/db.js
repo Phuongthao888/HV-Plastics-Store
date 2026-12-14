@@ -596,6 +596,13 @@ function getOrder(id) {
 }
 
 /** opts.lockPrice: sản phẩm có giá niêm yết luôn bán theo giá niêm yết (tài khoản nhân viên không được sửa giá). */
+/** Số không bắt buộc: rỗng / sai → null. */
+function optNumber(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = parseNumber(v);
+  return Number.isNaN(n) || n < 0 ? null : n;
+}
+
 function createOrder(data, opts = {}) {
   const items = Array.isArray(data.items) ? data.items : [];
   const priceCol = opts.lockPrice ? roleColumn('price') : null;
@@ -615,6 +622,7 @@ function createOrder(data, opts = {}) {
         unit: it.unit ? String(it.unit).trim() : null,
         qty: parseNumber(it.qty),
         price: locked ?? parseNumber(it.price),
+        list_price: locked ?? optNumber(it.list_price),
       };
     })
     .filter((it) => it.name);
@@ -655,10 +663,10 @@ function createOrder(data, opts = {}) {
       method, status, qrId, total, status === 'paid' ? t : null, t, customerId, prepaid,
     ).lastInsertRowid);
     if (prepaid > 0) insertPayment(id, prepaid, payMethod(method), status === 'paid' ? null : 'Trả trước khi lên đơn', t);
-    const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, unit, qty, price, amount, position) VALUES (?,?,?,?,?,?,?,?)');
+    const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, unit, qty, price, amount, position, list_price) VALUES (?,?,?,?,?,?,?,?,?)');
     clean.forEach((it, i) => {
       const productId = it.product_id && getProduct(it.product_id) ? it.product_id : null;
-      ins.run(id, productId, it.name, it.unit, it.qty, it.price, Math.round(it.qty * it.price), i);
+      ins.run(id, productId, it.name, it.unit, it.qty, it.price, Math.round(it.qty * it.price), i, it.list_price);
       if (productId) changeStock(productId, -it.qty, 'Bán hàng', id);
     });
     return getOrder(id);
@@ -909,7 +917,7 @@ function debtOrders(customerId) {
       (SELECT group_concat(name, ', ') FROM (SELECT name FROM order_items i WHERE i.order_id = o.id ORDER BY position LIMIT 4)) AS item_names
     FROM orders o WHERE o.status = 'unpaid' AND ${where} ORDER BY o.created_at, o.id`).all(...(none ? [] : [Number(customerId)]));
   for (const o of rows) {
-    o.items = db.prepare('SELECT name, unit, qty, price, amount FROM order_items WHERE order_id = ? ORDER BY position, id').all(o.id);
+    o.items = db.prepare('SELECT name, unit, qty, price, list_price, amount FROM order_items WHERE order_id = ? ORDER BY position, id').all(o.id);
     o.payments = orderPayments(o.id);
   }
   return rows;
@@ -1446,6 +1454,13 @@ function migrate() {
   seedDefaultColumns();
   migrateCustomers();
   migratePayments();
+  migrateListPrice();
+}
+
+/** Giá niêm yết lúc bán, để hóa đơn hiện giảm giá (gạch giá cũ). */
+function migrateListPrice() {
+  if (db.prepare('PRAGMA table_info(order_items)').all().some((c) => c.name === 'list_price')) return;
+  db.exec('ALTER TABLE order_items ADD COLUMN list_price REAL');
 }
 
 migrate();

@@ -2,7 +2,7 @@
 import { $, $$, esc, fmtMoney, fmtNum, parseNum, norm, toast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
-import { renderInvoice } from '../invoice.js';
+import { renderInvoice, discountNote, oldPriceLine } from '../invoice.js';
 import { printOrder } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
@@ -141,7 +141,7 @@ export function render(el) {
 
       <div class="pos-side">
         <div class="price-bar">
-          <label class="switch" title="Tắt: đơn giá lấy theo giá niêm yết và bị khóa. Bật: nhập giá riêng cho khách này.">
+          <label class="switch" title="Tắt: đơn giá lấy theo giá niêm yết và bị khóa. Bật: sửa giá (giảm giá) cho khách này.">
             <input type="checkbox" id="manual-price" role="switch" ${draft.manualPrice && store.isOwner ? 'checked' : ''}${store.isOwner ? '' : ' disabled'}><span class="switch-track"></span>
             <span class="bold">Chỉnh sửa giá thủ công</span>
           </label>
@@ -570,7 +570,7 @@ function renderPriceHint() {
   if (!el) return;
   const n = customItems().length;
   el.textContent = !store.isOwner ? 'Chỉ chủ cửa hàng được sửa giá'
-    : n ? `${n} sản phẩm đang dùng giá riêng` : draft.manualPrice ? 'Bấm vào đơn giá trên hóa đơn để sửa' : 'Đang dùng giá niêm yết';
+    : n ? `${n} sản phẩm đã sửa giá` : draft.manualPrice ? 'Bấm vào đơn giá trên hóa đơn để sửa' : 'Đang dùng giá niêm yết';
 }
 
 function bindManualPrice() {
@@ -586,13 +586,13 @@ function bindManualPrice() {
     }
     const custom = customItems();
     if (custom.length) {
-      const back = await confirmBox(`Tắt sửa giá thủ công. ${custom.length} sản phẩm đang dùng giá riêng: giữ giá đã sửa hay trả về giá niêm yết?`, {
+      const back = await confirmBox(`Tắt sửa giá thủ công. ${custom.length} sản phẩm đã sửa giá: giữ giá đã sửa hay trả về giá niêm yết?`, {
         title: 'Tắt chỉnh sửa giá thủ công',
         okLabel: 'Trả về giá niêm yết',
         cancelLabel: 'Giữ giá đã sửa',
         html: `<table class="cf-items" style="margin-top:10px">
-          <thead><tr><th>Sản phẩm</th><th class="num">Giá riêng</th><th class="num">Giá niêm yết</th></tr></thead>
-          <tbody>${custom.map((it) => `<tr><td>${esc(it.name)}</td><td class="num">${fmtMoney(it.price)}</td><td class="num">${fmtMoney(it.list_price)}</td></tr>`).join('')}</tbody>
+          <thead><tr><th>Sản phẩm</th><th class="num">Giá niêm yết</th><th class="num">Giá bán</th></tr></thead>
+          <tbody>${custom.map((it) => `<tr><td>${esc(it.name)}</td><td class="num">${Number(it.price) < Number(it.list_price) ? `<s>${fmtMoney(it.list_price)}</s>` : fmtMoney(it.list_price)}</td><td class="num">${fmtMoney(it.price)}</td></tr>`).join('')}</tbody>
         </table>`,
         note: 'Dù chọn cách nào, đơn giá sẽ bị khóa lại cho đến khi bật công tắc lần nữa.',
       });
@@ -625,6 +625,13 @@ function renderInvoiceBox() {
       const n = parseNum(inp.value);
       it[inp.dataset.f] = Number.isNaN(n) ? 0 : n;
       $('[data-amount]', tr).textContent = new Intl.NumberFormat('vi-VN').format(Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)));
+      if (inp.dataset.f === 'price') {
+        const i = tr.dataset.i;
+        const disc = $(`tr[data-i="${i}"] [data-disc]`, box);
+        if (disc) disc.innerHTML = discountNote(it);
+        const old = $('[data-old]', tr);
+        if (old) old.innerHTML = oldPriceLine(it);
+      }
       refreshTotals();
       renderPriceHint();
     }
@@ -788,7 +795,7 @@ async function submit(print) {
   saving = true;
   try {
     const order = await api.post('/api/orders', {
-      items: draft.items.map(({ product_id, name, unit, qty, price }) => ({ product_id, name, unit, qty, price })),
+      items: draft.items.map(({ product_id, name, unit, qty, price, list_price }) => ({ product_id, name, unit, qty, price, list_price })),
       method: draft.method, status: draft.status, paid_amount: prepaid, qr_id: draft.method === 'transfer' ? draft.qr_id : null,
       customer_id: draft.customer_id, customer_name: draft.customer_name, customer_phone: draft.customer_phone, customer_address: draft.customer_address, note: draft.note,
     });
