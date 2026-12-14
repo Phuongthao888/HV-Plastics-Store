@@ -22,6 +22,7 @@
 .inv-total { display: flex; justify-content: space-between; font-size: 1.25em; font-weight: 800; margin-top: 4px; }
 .inv-words { font-style: italic; font-size: .92em; margin-top: 2px; }
 .inv-row { display: flex; justify-content: space-between; gap: 8px; }
+.invoice .inv-disc-total { color: #15803d; font-weight: 600; }
 .inv-qr { text-align: center; margin-top: 8px; }
 .inv-qr img { width: 46mm; max-width: 100%; height: auto; display: block; margin: 4px auto; }
 .paper-58mm .inv-qr img { width: 40mm; }

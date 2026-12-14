@@ -61,6 +61,14 @@ export function oldPrice(it) {
   return Number.isFinite(lp) && lp > (Number(it.price) || 0) ? lp : null;
 }
 
+/** Tổng tiền được giảm của cả đơn: cộng (giá niêm yết − giá bán) × số lượng các món bán thấp hơn niêm yết. */
+export function totalDiscount(items = []) {
+  return items.reduce((s, it) => {
+    const old = oldPrice(it);
+    return old === null ? s : s + Math.round((old - (Number(it.price) || 0)) * (Number(it.qty) || 0));
+  }, 0);
+}
+
 /** Số điện thoại cửa hàng tách thành từng dòng: "SĐT (tên) - SĐT (tên)", hoặc cách nhau bằng dấu phẩy, chấm phẩy, xuống dòng. */
 export function phoneLines(str) {
   return String(str ?? '').split(/\s+[-–|]\s+|[,;\n]+/).map((x) => x.trim()).filter(Boolean);

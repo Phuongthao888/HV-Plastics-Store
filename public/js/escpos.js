@@ -3,7 +3,7 @@
 //   và mã QR trên mọi máy in ESC/POS, không phụ thuộc bảng mã của máy.
 // - Chế độ chữ: gửi văn bản bỏ dấu, nhanh hơn, dùng khi máy in không in được ảnh.
 import { fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
-import { paperSpec, shows, oldPrice, phoneLines } from './paper.js';
+import { paperSpec, shows, oldPrice, phoneLines, totalDiscount } from './paper.js';
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -21,6 +21,7 @@ function receiptModel(order, settings) {
   return {
     items, total, paid, partial, due: Math.max(0, total - paid),
     totalQty: items.reduce((s, it) => s + (Number(it.qty) || 0), 0),
+    discount: totalDiscount(items),
     statusText: order.status === 'paid' ? 'ĐÃ THANH TOÁN' : partial ? 'ĐÃ TRẢ MỘT PHẦN' : 'CHƯA THANH TOÁN',
     qr: order.method === 'transfer' ? order.qr : null,
     settings,
@@ -232,6 +233,7 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   }
   p.sep();
   if (show('inv_show_qty')) p.lr('Tổng số lượng:', fmtNum(m.totalQty));
+  if (m.discount > 0) p.lr('Tổng giảm giá:', '-' + money(m.discount) + ' đ');
   p.lr('TỔNG CỘNG', money(m.total) + ' đ', { size: 1.35, bold: true });
   if (show('inv_show_words')) p.text(numberToWords(m.total), { italic: true, size: 0.9 });
   if (m.partial) {
@@ -377,6 +379,7 @@ function textBytes(order, settings) {
   }
   sep();
   if (show('inv_show_qty')) lr('Tong so luong:', fmtNum(m.totalQty));
+  if (m.discount > 0) lr('Tong giam gia:', '-' + money(m.discount) + ' d');
   bold(true); lr('TONG CONG:', money(m.total) + ' d'); bold(false);
   if (m.partial) { lr('Da tra:', money(m.paid) + ' d'); lr('Con lai:', money(m.due) + ' d'); }
   lr('Thanh toan:', METHODS[order.method] || '');

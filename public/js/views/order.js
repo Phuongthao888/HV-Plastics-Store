@@ -3,6 +3,7 @@ import { $, $$, esc, fmtMoney, fmtNum, fmtDate, parseNum, norm, toast, undoToast
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice, discountNote, wasHtml } from '../invoice.js';
+import { totalDiscount } from '../paper.js';
 import { printOrder, copiesHtml, readCopies } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
@@ -758,6 +759,9 @@ function refreshTotals() {
   $('[data-total]', box).textContent = new Intl.NumberFormat('vi-VN').format(o.total) + ' đ';
   $('[data-words]', box).textContent = numberToWords(o.total);
   $('[data-qty]', box).textContent = fmtNum(o.items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+  const disc = totalDiscount(o.items);
+  $('[data-disc-total]', box).textContent = '-' + new Intl.NumberFormat('vi-VN').format(disc) + ' đ';
+  $('[data-disc-row]', box).hidden = !(disc > 0);
   $('#pos-total', root).textContent = fmtMoney(o.total);
 }
 

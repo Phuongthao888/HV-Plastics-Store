@@ -1,7 +1,7 @@
 // Dựng hóa đơn HTML — dùng chung cho xem trước khi tạo đơn, xem lại đơn và bản in.
 import { esc, fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
 import { store } from './store.js';
-import { paperClass, paperStyle, shows, oldPrice, phoneLines } from './paper.js';
+import { paperClass, paperStyle, shows, oldPrice, phoneLines, totalDiscount } from './paper.js';
 
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
 
@@ -14,6 +14,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
   const items = order.items || [];
   const total = order.total ?? items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
   const totalQty = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const discount = totalDiscount(items);
   const show = (key) => shows(settings, key);
   const lines = settings.inv_layout === 'lines';
   // Cột ĐVT: luôn có khi soạn đơn; hóa đơn in thì theo cài đặt "Đơn vị tính".
@@ -99,6 +100,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
     </table>
     <div class="inv-sep"></div>
     <div class="inv-row"${editable || show('inv_show_qty') ? '' : ' hidden'}><span>Tổng số lượng:</span><span data-qty>${fmtNum(totalQty)}</span></div>
+    <div class="inv-row inv-disc-total" data-disc-row${discount > 0 ? '' : ' hidden'}><span>Tổng giảm giá:</span><span data-disc-total>-${money(discount)} đ</span></div>
     <div class="inv-total"><span>TỔNG CỘNG</span><span data-total>${money(total)} đ</span></div>
     <div class="inv-words" data-words${editable || show('inv_show_words') ? '' : ' hidden'}>${esc(numberToWords(total))}</div>
     ${paidLines}
