@@ -664,6 +664,15 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
 .stepper button:active { background: var(--border-strong); }
 .stepper input { width: 48px; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); text-align: center; font: inherit; font-weight: 700; background: transparent; color: var(--text); padding: 6px 2px; }
 .stepper input:focus { outline: none; background: var(--hover); }
-.stepper-lg button { width: 44px; min-height: 44px; font-size: 22px; }
-.stepper-lg input { width: 64px; font-size: 20px; }
-.row > .stepper-lg { margin-left: 12px; }
+
+/* Ô số bản in cạnh nút In hóa đơn */
+.copies { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-right: auto; }
+.copies-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.copies .stepper button { width: 32px; }
+.copies .stepper input { width: 36px; }
+.ib-actions .copies, .print-row .copies { margin-right: 0; }
+.print-row { gap: 8px; flex-wrap: nowrap; }
+.print-row .grow { flex: 1 1 auto; justify-content: center; }
+@media (pointer: coarse) {
+  .copies .stepper button { width: 40px; min-height: 40px; }
+}

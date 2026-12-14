@@ -162,7 +162,7 @@ export function render(el) {
   });
   $('#tpl-test', el).onclick = async () => {
     try { await save(); } catch (err) { return toast(err.message, 'error'); }
-    await printOrder(sampleOrder(), { ask: false });
+    await printOrder(sampleOrder());
   };
   preview();
   $('#qr-add', el).onclick = () => openQr(null);

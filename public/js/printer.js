@@ -8,7 +8,7 @@
 import { api } from './api.js';
 import { store } from './store.js';
 import { renderInvoice } from './invoice.js';
-import { toast, confirmBox, modal, esc, $ } from './utils.js';
+import { toast, confirmBox, $ } from './utils.js';
 import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor, slipCanvas, slipTextBytes } from './escpos.js';
 import { paperSpec, paperClass, paperStyle } from './paper.js';
 
@@ -323,49 +323,25 @@ async function runJob(job) {
 // ---------- in hóa đơn ----------
 const MAX_COPIES = 5;
 
-/** Hộp hỏi số bản in (mặc định 1, nút − / +). Trả về số bản, hoặc null khi bấm Hủy. */
-export function askCopies(label) {
-  return new Promise((resolve) => {
-    let result = null;
-    const body = document.createElement('form');
-    body.innerHTML = `<p style="margin:0 0 12px">In ${esc(label)}</p>
-      <div class="row" style="justify-content:center">
-        <span class="bold">Số bản in</span>
-        <div class="stepper stepper-lg">
-          <button type="button" data-step="-1" aria-label="Giảm số bản">−</button>
-          <input name="copies" value="1" inputmode="numeric" aria-label="Số bản in" autocomplete="off">
-          <button type="button" data-step="1" aria-label="Tăng số bản">+</button>
-        </div>
-      </div>
-      <p class="small muted" style="margin:10px 0 0;text-align:center">Tối đa ${MAX_COPIES} bản mỗi lần.</p>`;
-    const inp = body.copies;
-    const val = () => Math.max(1, Math.min(MAX_COPIES, Math.round(Number(inp.value) || 1)));
-    body.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-step]');
-      if (b) inp.value = Math.max(1, Math.min(MAX_COPIES, val() + Number(b.dataset.step)));
-    });
-    inp.addEventListener('focus', () => inp.select());
-    inp.addEventListener('blur', () => { inp.value = val(); });
-    const dlg = modal({
-      title: 'In hóa đơn',
-      body,
-      actions: [
-        { label: 'Hủy' },
-        { label: 'In', cls: 'btn-primary', onClick: () => { result = val(); } },
-      ],
-      onClose: () => resolve(result),
-    });
-    body.addEventListener('submit', (e) => { e.preventDefault(); $('.modal-foot .btn-primary', dlg.el)?.click(); });
-    // Nút In được chọn sẵn: bấm Enter là in luôn 1 bản.
-    setTimeout(() => $('.modal-foot .btn-primary', dlg.el)?.focus(), 40);
-  });
-}
+const clampCopies = (n) => Math.max(1, Math.min(MAX_COPIES, Math.round(Number(n) || 1)));
 
-/** opts.ask: hỏi số bản trước khi in (mặc định có). */
-export async function printOrder(order, { ask = true } = {}) {
+/** Ô chọn số bản in [− 1 +], đặt cạnh nút In hóa đơn. Đọc giá trị bằng readCopies(vùng chứa). */
+export const copiesHtml = () => `<span class="copies"><span class="copies-label">Số bản</span><span class="stepper"><button type="button" data-copies-step="-1" aria-label="Bớt 1 bản">−</button><input data-copies value="1" inputmode="numeric" aria-label="Số bản in" autocomplete="off"><button type="button" data-copies-step="1" aria-label="Thêm 1 bản">+</button></span></span>`;
+export const readCopies = (scope) => clampCopies($('[data-copies]', scope)?.value);
+
+// Nút − / + của mọi ô số bản (gắn một lần cho cả trang).
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-copies-step]');
+  if (!b) return;
+  const inp = b.parentElement.querySelector('[data-copies]');
+  inp.value = clampCopies(clampCopies(inp.value) + Number(b.dataset.copiesStep));
+});
+document.addEventListener('focusout', (e) => { if (e.target.matches?.('[data-copies]')) e.target.value = clampCopies(e.target.value); });
+
+/** opts.copies: số bản in (mặc định 1). */
+export async function printOrder(order, { copies = 1 } = {}) {
   const mark = () => (order.id ? api.post(`/api/orders/${order.id}/printed`) : true); // bill mẫu: không có id
-  const copies = ask ? await askCopies(`hóa đơn ${order.code || ''}`.trim()) : 1;
-  if (!copies) return null;
+  copies = clampCopies(copies);
   return runJob({
     label: copies > 1 ? `${copies} bản hóa đơn ${order.code}` : `hóa đơn ${order.code}`,
     makeBytes: (c) => orderBytes(order, store.settings, { mode: c.mode, cut: c.cut, copies, width: widthOf(c), feed: feedOf() }),

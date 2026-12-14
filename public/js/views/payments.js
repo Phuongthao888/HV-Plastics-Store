@@ -145,7 +145,7 @@ function paymentsTable(o, deletable = false) {
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice } from '../invoice.js';
-import { printOrder } from '../printer.js';
+import { printOrder, copiesHtml, readCopies } from '../printer.js';
 
 let root = null;
 const state = { method: 'cash', show: { unpaid: true, paid: false }, q: '', from: '', to: '', selected: new Set() };
@@ -341,7 +341,7 @@ export async function openOrder(id, onChange) {
           ${paymentsTable(o, true)}</div>
         ${o.method === 'transfer' ? `<div><div class="small bold" style="margin-bottom:6px">Mã QR</div>
           <select class="select" data-qr><option value="">— Không in QR —</option>${store.qr.map((q) => `<option value="${q.id}"${q.id === o.qr_id ? ' selected' : ''}>${esc(q.label)}</option>`).join('')}</select></div>` : ''}
-        <button class="btn btn-primary" data-print><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>In hóa đơn</button>
+        <div class="row print-row">${copiesHtml()}<button class="btn btn-primary grow" data-print><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>In hóa đơn</button></div>
         <button class="btn btn-danger owner-only" data-delete>${store.trackStock ? 'Hủy đơn (hoàn lại tồn kho)' : 'Hủy đơn'}</button>
       </div></div>`;
   };
@@ -399,7 +399,7 @@ export async function openOrder(id, onChange) {
       return update(patch);
     }
     if (e.target.closest('[data-print]')) {
-      const updated = await printOrder(o);
+      const updated = await printOrder(o, { copies: readCopies(body) });
       if (updated) { o = updated; draw(); onChange?.(); }
     }
     if (e.target.closest('[data-delete]')) {

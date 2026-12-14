@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice, discountNote } from '../invoice.js';
 import { oldPrice, oldTotal } from '../paper.js';
-import { printOrder } from '../printer.js';
+import { printOrder, copiesHtml, readCopies } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
 
@@ -868,12 +868,14 @@ function showDone(order) {
   body.innerHTML = `<div class="row" style="margin-bottom:12px"><span class="badge badge-ok">Đã lưu</span>
       <span class="bold mono">${esc(order.code)}</span><span class="spacer"></span><span class="bold">${fmtMoney(order.total)}</span></div>
     <div class="paper-preview">${renderInvoice(order)}</div>`;
-  modal({
+  const dlg = modal({
     title: 'Hoàn tất đơn hàng',
     body,
     actions: [
-      { label: 'In hóa đơn', onClick: async () => { await printOrder(order); return false; } },
+      { label: 'In hóa đơn', onClick: async (close, back) => { await printOrder(order, { copies: readCopies(back) }); return false; } },
       { label: 'Đơn mới', cls: 'btn-primary', onClick: () => { setTimeout(() => $('#pos-search', root)?.focus(), 50); } },
     ],
   });
+  // Ô số bản in nằm cạnh nút In hóa đơn.
+  $('.modal-foot', dlg.el)?.insertAdjacentHTML('afterbegin', copiesHtml());
 }

@@ -3,7 +3,7 @@
 import { $, $$, esc, fmtMoney, fmtDate, toast, modal, debounce, METHODS, statusBadge, methodBadge } from '../utils.js';
 import { api } from '../api.js';
 import { renderInvoice } from '../invoice.js';
-import { printOrder } from '../printer.js';
+import { printOrder, copiesHtml, readCopies } from '../printer.js';
 import { openOrder } from './payments.js';
 
 const LIMIT = 300;
@@ -135,6 +135,7 @@ async function select(id, { open = false } = {}) {
 
 function viewHtml(o) {
   return `<div class="ib-actions row">
+      ${copiesHtml()}
       <button type="button" class="btn btn-primary" data-print>${PRINT_ICON}In hóa đơn</button>
       <button type="button" class="btn" data-detail>Chi tiết / thanh toán</button>
       <span class="spacer"></span>
@@ -147,7 +148,7 @@ function viewHtml(o) {
 function drawView(box, o, onClose) {
   box.innerHTML = viewHtml(o);
   $('[data-print]', box).onclick = async () => {
-    const updated = await printOrder(o);
+    const updated = await printOrder(o, { copies: readCopies(box) });
     if (!updated) return;
     const next = updated.id ? updated : await fetchOrder(o.id, true);
     cache.set(o.id, next);
