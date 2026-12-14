@@ -79,7 +79,7 @@ function pen(ctx, width, scale = 1) {
         const tw = Math.min(ctx.measureText(String(str)).width, max);
         ctx.fillText(String(str), align === 'center' ? (width - tw) / 2 : pad + indent, y, max);
         y += lineH(size);
-        return;
+        return size;
       }
       ctx.textBaseline = 'top';
       const max = width - pad * 2 - indent;
@@ -91,8 +91,8 @@ function pen(ctx, width, scale = 1) {
       }
     },
     /** Nhãn ở đầu, các dòng nội dung thẳng hàng sau nhãn (vd: "ĐT:" + mỗi số một dòng). */
-    labeled(label, lines, { size = 1 } = {}) {
-      ctx.font = font(size);
+    labeled(label, lines, { size = 1, italic = false } = {}) {
+      ctx.font = font(size, false, italic);
       ctx.textBaseline = 'top';
       const lw = ctx.measureText(label + ' ').width;
       lines.forEach((l, i) => {
@@ -198,11 +198,12 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.fillStyle = '#000';
   ctx.strokeStyle = '#000';
-  p.text(String(s.store_name || '').toUpperCase(), { size: 1.4, bold: true, align: 'center', fit: true });
-  if (show('inv_show_address')) p.text(s.store_address);
-  if (show('inv_show_phone') && phoneLines(s.store_phone).length) p.labeled('ĐT:', phoneLines(s.store_phone));
+  const nameSize = p.text(String(s.store_name || '').toUpperCase(), { size: 1.4, bold: true, align: 'center', fit: true }) || 1.4;
+  p.gap(22); // cách một dòng giữa tên cửa hàng và địa chỉ
+  if (show('inv_show_address')) p.text(s.store_address, { italic: true });
+  if (show('inv_show_phone') && phoneLines(s.store_phone).length) p.labeled('ĐT:', phoneLines(s.store_phone), { italic: true });
   p.gap(6);
-  p.text(s.invoice_title || 'HÓA ĐƠN BÁN HÀNG', { size: 1.25, bold: true, align: 'center' });
+  p.text(s.invoice_title || 'HÓA ĐƠN BÁN HÀNG', { size: Math.max(0.9, Math.min(1.1, nameSize * 0.82)), bold: true, align: 'center' });
   p.gap(4);
   p.lr('Số: ' + (order.code || ''), fmtDate(order.created_at) || '');
   if (show('inv_show_customer')) {
@@ -348,6 +349,7 @@ function textBytes(order, settings) {
   const big2 = stripAccents(settings.store_name || '').length * 2 <= W;
   align(1); bold(true); big(big2); line(settings.store_name || ''); big(false); bold(false);
   align(0);
+  line();
   if (settings.store_address && show('inv_show_address')) para(settings.store_address);
   if (show('inv_show_phone')) phoneLines(settings.store_phone).forEach((ph, i) => para(ph, i ? '    ' : 'DT: '));
   align(1);

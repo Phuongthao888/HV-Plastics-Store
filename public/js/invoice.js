@@ -69,6 +69,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
     : `<tr><td colspan="${ncol}" class="inv-empty">Chưa có sản phẩm. Tìm và chọn sản phẩm ở bên trái.</td></tr>`;
 
   const phones = show('inv_show_phone') ? phoneLines(settings.store_phone) : [];
+  const nameLen = [...String(settings.store_name || '')].length || 1;
   const qr = order.method === 'transfer' ? order.qr : null;
   const paid = Number(order.paid_amount) || 0;
   const partial = order.status === 'unpaid' && paid > 0;
@@ -81,10 +82,10 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
       <div class="inv-row inv-due"><span>Còn lại:</span><span>${money(due)} đ</span></div>` : '';
 
   return `<div class="invoice ${paperClass(settings)}" style="${paperStyle(settings)}">
-    <div class="inv-store-fit"><div class="inv-store" style="--n:${[...String(settings.store_name || '')].length || 1}">${esc(settings.store_name || '')}</div></div>
+    <div class="inv-store-fit"><div class="inv-store" style="--n:${nameLen}">${esc(settings.store_name || '')}</div></div>
     ${settings.store_address && show('inv_show_address') ? `<div class="inv-contact">${esc(settings.store_address)}</div>` : ''}
     ${phones.length ? `<div class="inv-contact inv-phones"><span>ĐT:</span><span>${phones.map((p) => `<span>${esc(p)}</span>`).join('')}</span></div>` : ''}
-    <div class="inv-center"><div class="inv-title">${esc(settings.invoice_title || 'HÓA ĐƠN BÁN HÀNG')}</div></div>
+    <div class="inv-store-fit"><div class="inv-title" style="--n:${nameLen}">${esc(settings.invoice_title || 'HÓA ĐƠN BÁN HÀNG')}</div></div>
     <div class="inv-meta" style="margin-top:6px"><span>Số: <b>${esc(order.code || '(chưa lưu)')}</b></span><span>${esc(fmtDate(order.created_at) || fmtDate(nowStr()))}</span></div>
     ${(editable || show('inv_show_customer')) && order.customer_name ? `<div>Khách hàng: <b>${esc(order.customer_name)}</b></div>` : ''}
     ${(editable || show('inv_show_customer')) && order.customer_phone ? `<div>SĐT: ${esc(order.customer_phone)}</div>` : ''}
