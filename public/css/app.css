@@ -515,10 +515,24 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   .pos-actions > .row:last-of-type > .spacer { display: none; }
   .pos-actions > .row:last-of-type > .btn { flex: 1 1 0; min-width: 0; justify-content: center; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
   .pos-actions > .row:last-of-type > #btn-save-print { flex-grow: 1.6; }
+  /* Thanh tổng tiền + nút lưu bám sát đáy màn hình (tràn hết bề ngang, không phải khối nổi), gọn 2 hàng thấp. */
+  .pos-actions {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 80; margin: 0;
+    border-radius: 0; border-width: 1px 0 0; box-shadow: 0 -4px 14px rgba(0, 0, 0, .1);
+    padding: 6px calc(10px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    gap: 4px;
+  }
+  .pos-actions .btn { min-height: 38px; height: 38px; font-size: 14px; }
+  .pos-actions .btn-lg { padding-top: 0; padding-bottom: 0; }
+  .pos-actions > .row:first-of-type { min-height: 26px; }
+  .pos-actions .printer-chip { min-height: 26px; height: 26px; font-size: 12px; }
+  .pos-total { font-size: 18px; }
+  /* Chừa chỗ cuối trang để thanh cố định không che phần cuối hóa đơn. */
+  .pos { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 400px) {
   .pos-actions > .row:first-of-type > .muted { display: none; }
-  .pos-total { font-size: 19px; }
+  .pos-total { font-size: 18px; }
   .pos-actions .printer-chip .ellipsis { max-width: 70px; }
 }
 @media (max-width: 760px) {
