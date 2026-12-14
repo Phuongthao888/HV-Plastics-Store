@@ -233,7 +233,10 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   }
   p.sep();
   if (show('inv_show_qty')) p.lr('Tổng số lượng:', fmtNum(m.totalQty));
-  if (m.discount > 0) p.lr('Tổng giảm giá:', '-' + money(m.discount) + ' đ');
+  if (m.discount > 0) {
+    p.lr('Tổng giá niêm yết:', money(m.total + m.discount) + ' đ');
+    p.lr('Giảm giá:', '-' + money(m.discount) + ' đ');
+  }
   p.lr('TỔNG CỘNG', money(m.total) + ' đ', { size: 1.35, bold: true });
   if (show('inv_show_words')) p.text(numberToWords(m.total), { italic: true, size: 0.9 });
   if (m.partial) {
@@ -379,7 +382,10 @@ function textBytes(order, settings) {
   }
   sep();
   if (show('inv_show_qty')) lr('Tong so luong:', fmtNum(m.totalQty));
-  if (m.discount > 0) lr('Tong giam gia:', '-' + money(m.discount) + ' d');
+  if (m.discount > 0) {
+    lr('Tong gia niem yet:', money(m.total + m.discount) + ' d');
+    lr('Giam gia:', '-' + money(m.discount) + ' d');
+  }
   bold(true); lr('TONG CONG:', money(m.total) + ' d'); bold(false);
   if (m.partial) { lr('Da tra:', money(m.paid) + ' d'); lr('Con lai:', money(m.due) + ' d'); }
   lr('Thanh toan:', METHODS[order.method] || '');

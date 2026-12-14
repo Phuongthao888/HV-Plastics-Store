@@ -762,6 +762,8 @@ function refreshTotals() {
   const disc = totalDiscount(o.items);
   $('[data-disc-total]', box).textContent = '-' + new Intl.NumberFormat('vi-VN').format(disc) + ' đ';
   $('[data-disc-row]', box).hidden = !(disc > 0);
+  $('[data-list-total]', box).textContent = new Intl.NumberFormat('vi-VN').format(o.total + disc) + ' đ';
+  $('[data-list-row]', box).hidden = !(disc > 0);
   $('#pos-total', root).textContent = fmtMoney(o.total);
 }
 
