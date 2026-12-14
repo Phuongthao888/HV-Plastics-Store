@@ -95,3 +95,10 @@
 .invoice .inv-struck:hover { border-color: #bbb; }
 .invoice .inv-struck[hidden], .invoice input.inv-input[hidden] { display: none; }
 @media (pointer: coarse) { .invoice .inv-struck { min-height: 30px; } }
+
+/* Đầu hóa đơn: tên cửa hàng luôn một dòng (chữ tự nhỏ lại theo độ dài tên), địa chỉ / điện thoại canh trái */
+.inv-store-fit { container-type: inline-size; text-align: center; }
+.inv-store-fit .inv-store { white-space: nowrap; overflow: hidden; font-size: min(1.35em, calc(100cqi / (var(--n) * .7))); }
+.inv-contact { margin-top: 3px; line-height: 1.35; }
+.inv-phones { display: flex; gap: 4px; }
+.inv-phones > span:last-child { display: flex; flex-direction: column; }

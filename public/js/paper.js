@@ -60,3 +60,8 @@ export function oldPrice(it) {
   const lp = Number(it.list_price);
   return Number.isFinite(lp) && lp > (Number(it.price) || 0) ? lp : null;
 }
+
+/** Số điện thoại cửa hàng tách thành từng dòng: "SĐT (tên) - SĐT (tên)", hoặc cách nhau bằng dấu phẩy, chấm phẩy, xuống dòng. */
+export function phoneLines(str) {
+  return String(str ?? '').split(/\s+[-–|]\s+|[,;\n]+/).map((x) => x.trim()).filter(Boolean);
+}

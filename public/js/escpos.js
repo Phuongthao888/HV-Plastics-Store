@@ -3,7 +3,7 @@
 //   và mã QR trên mọi máy in ESC/POS, không phụ thuộc bảng mã của máy.
 // - Chế độ chữ: gửi văn bản bỏ dấu, nhanh hơn, dùng khi máy in không in được ảnh.
 import { fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
-import { paperSpec, shows, oldPrice } from './paper.js';
+import { paperSpec, shows, oldPrice, phoneLines } from './paper.js';
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -67,9 +67,20 @@ function pen(ctx, width, scale = 1) {
   const p = {
     k, width, get y() { return y; },
     gap(h) { y += Math.round(h * k); },
-    text(str, { size = 1, bold = false, italic = false, align = 'left', indent = 0 } = {}) {
+    text(str, { size = 1, bold = false, italic = false, align = 'left', indent = 0, fit = false } = {}) {
       if (str === undefined || str === null || str === '') return;
       ctx.font = font(size, bold, italic);
+      if (fit) {
+        // Một dòng: chữ to quá bề ngang thì thu nhỏ lại cho vừa.
+        const w = ctx.measureText(String(str)).width;
+        const max = width - pad * 2 - indent;
+        if (w > max) { size = size * max / w; ctx.font = font(size, bold, italic); }
+        ctx.textBaseline = 'top';
+        const tw = Math.min(ctx.measureText(String(str)).width, max);
+        ctx.fillText(String(str), align === 'center' ? (width - tw) / 2 : pad + indent, y, max);
+        y += lineH(size);
+        return;
+      }
       ctx.textBaseline = 'top';
       const max = width - pad * 2 - indent;
       for (const line of wrap(str, max)) {
@@ -78,6 +89,16 @@ function pen(ctx, width, scale = 1) {
         ctx.fillText(line, x, y);
         y += lineH(size);
       }
+    },
+    /** Nhãn ở đầu, các dòng nội dung thẳng hàng sau nhãn (vd: "ĐT:" + mỗi số một dòng). */
+    labeled(label, lines, { size = 1 } = {}) {
+      ctx.font = font(size);
+      ctx.textBaseline = 'top';
+      const lw = ctx.measureText(label + ' ').width;
+      lines.forEach((l, i) => {
+        if (i === 0) ctx.fillText(label, pad, y);
+        for (const part of wrap(l, width - pad * 2 - lw)) { ctx.fillText(part, pad + lw, y); y += lineH(size); }
+      });
     },
     /** Hai cột: trái tự xuống dòng, phải canh lề phải ở dòng cuối. */
     lr(left, right, { size = 1, bold = false, indent = 0 } = {}) {
@@ -177,9 +198,9 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.fillStyle = '#000';
   ctx.strokeStyle = '#000';
-  p.text(String(s.store_name || '').toUpperCase(), { size: 1.4, bold: true, align: 'center' });
-  if (show('inv_show_address')) p.text(s.store_address, { align: 'center' });
-  if (s.store_phone && show('inv_show_phone')) p.text('ĐT: ' + s.store_phone, { align: 'center' });
+  p.text(String(s.store_name || '').toUpperCase(), { size: 1.4, bold: true, align: 'center', fit: true });
+  if (show('inv_show_address')) p.text(s.store_address);
+  if (show('inv_show_phone') && phoneLines(s.store_phone).length) p.labeled('ĐT:', phoneLines(s.store_phone));
   p.gap(6);
   p.text(s.invoice_title || 'HÓA ĐƠN BÁN HÀNG', { size: 1.25, bold: true, align: 'center' });
   p.gap(4);
@@ -300,6 +321,20 @@ function textBytes(order, settings) {
   const out = [];
   const enc = (s) => { for (const ch of stripAccents(s)) out.push(ch.charCodeAt(0)); };
   const line = (s = '') => { enc(s); out.push(0x0a); };
+  // Xuống dòng theo từ (máy in tự ngắt sẽ cắt ngang chữ); prefix ở dòng đầu, các dòng sau thụt vào bằng độ dài prefix.
+  const para = (text, prefix = '') => {
+    const w = W - prefix.length;
+    const parts = [];
+    let cur = '';
+    for (const word of stripAccents(text).split(/\s+/).filter(Boolean)) {
+      for (let piece = word; piece;) {
+        const next = cur ? cur + ' ' + piece : piece;
+        if (next.length <= w) { cur = next; piece = ''; } else if (cur) { parts.push(cur); cur = ''; } else { parts.push(piece.slice(0, w)); piece = piece.slice(w); }
+      }
+    }
+    if (cur) parts.push(cur);
+    parts.forEach((t, i) => line((i ? ' '.repeat(prefix.length) : prefix) + t));
+  };
   const align = (n) => out.push(ESC, 0x61, n);
   const bold = (on) => out.push(ESC, 0x45, on ? 1 : 0);
   const big = (on) => out.push(GS, 0x21, on ? 0x11 : 0);
@@ -309,9 +344,13 @@ function textBytes(order, settings) {
     line(sp >= 1 ? l + ' '.repeat(sp) + r : l + '\n' + ' '.repeat(Math.max(0, w - r.length)) + r);
   };
   const sep = () => line('-'.repeat(W));
-  align(1); bold(true); big(true); line(settings.store_name || ''); big(false); bold(false);
-  if (settings.store_address && show('inv_show_address')) line(settings.store_address);
-  if (settings.store_phone && show('inv_show_phone')) line('DT: ' + settings.store_phone);
+  // Tên cửa hàng: chữ to gấp đôi chỉ khi vừa một dòng.
+  const big2 = stripAccents(settings.store_name || '').length * 2 <= W;
+  align(1); bold(true); big(big2); line(settings.store_name || ''); big(false); bold(false);
+  align(0);
+  if (settings.store_address && show('inv_show_address')) para(settings.store_address);
+  if (show('inv_show_phone')) phoneLines(settings.store_phone).forEach((ph, i) => para(ph, i ? '    ' : 'DT: '));
+  align(1);
   bold(true); line(settings.invoice_title || 'HOA DON BAN HANG'); bold(false);
   align(0);
   lr('So: ' + (order.code || ''), fmtDate(order.created_at) || '');
@@ -328,23 +367,11 @@ function textBytes(order, settings) {
     const cp = Math.floor((W - cu - cq) / 2); const ca = W - cu - cq - cp;
     const center = (t, w) => { t = stripAccents(t).slice(0, w); return t.padStart(Math.ceil((w + t.length) / 2)).padEnd(w); };
     const nums = (u, q, pr, a) => line((cu ? stripAccents(u).slice(0, cu - 1).padEnd(cu) : '') + center(String(q), cq) + String(pr).padStart(cp) + String(a).padStart(ca));
-    const wrapName = (n) => {
-      const parts = [];
-      let cur = '';
-      for (const w of stripAccents(n).split(/\s+/)) {
-        for (let piece = w; piece;) {
-          const next = cur ? cur + ' ' + piece : piece;
-          if (next.length <= W) { cur = next; piece = ''; } else if (cur) { parts.push(cur); cur = ''; } else { parts.push(piece.slice(0, W)); piece = piece.slice(W); }
-        }
-      }
-      if (cur) parts.push(cur);
-      parts.forEach((t) => line(t));
-    };
     bold(true); line('San pham'); nums('DVT', 'SL', 'Don gia', 'T.Tien'); bold(false);
     line('-'.repeat(W));
     m.items.forEach((it, i) => {
       if (i) line('- '.repeat(W).slice(0, W).trimEnd());
-      wrapName(it.name);
+      para(it.name);
       nums(it.unit || '', fmtNum(it.qty), money(it.price), money(it.amount));
     });
   } else {

@@ -86,7 +86,8 @@ export function render(el) {
           <div class="form-grid">
             <label class="field full"><span>Tên cửa hàng</span><input class="input" name="store_name" value="${esc(s.store_name)}"></label>
             <label class="field full"><span>Địa chỉ</span><input class="input" name="store_address" value="${esc(s.store_address)}"></label>
-            <label class="field"><span>Số điện thoại</span><input class="input" name="store_phone" value="${esc(s.store_phone)}"></label>
+            <label class="field"><span>Số điện thoại</span><input class="input" name="store_phone" value="${esc(s.store_phone)}">
+              <span class="field-hint">Nhiều số: cách nhau bằng “ - ” hoặc dấu phẩy, mỗi số in một dòng. Vd: 0780.40.40.47 (Hoàng Vũ) - 0933.303.125 (Gia Linh)</span></label>
             <label class="field"><span>Tiêu đề hóa đơn</span><input class="input" name="invoice_title" value="${esc(s.invoice_title)}"></label>
             <label class="field full"><span>Lời chào cuối hóa đơn</span><input class="input" name="invoice_footer" value="${esc(s.invoice_footer)}"></label>
             <label class="check field full"><input type="checkbox" name="track_stock"${s.track_stock === '1' ? ' checked' : ''}> Theo dõi tồn kho (bán hàng trừ kho, cảnh báo hết hàng, phiếu nhập hàng)</label>
