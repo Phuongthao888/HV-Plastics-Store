@@ -3,7 +3,7 @@
 //   và mã QR trên mọi máy in ESC/POS, không phụ thuộc bảng mã của máy.
 // - Chế độ chữ: gửi văn bản bỏ dấu, nhanh hơn, dùng khi máy in không in được ảnh.
 import { fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
-import { paperSpec, shows, oldPrice, oldTotal, phoneLines } from './paper.js';
+import { paperSpec, shows, oldPrice, phoneLines } from './paper.js';
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -117,6 +117,13 @@ function pen(ctx, width, scale = 1) {
     },
     /** Hàng cột theo tỉ lệ bề ngang (fracs), canh lề theo aligns. Ô { v, s: true }: chữ bị gạch ngang. */
     grid(cells, fracs, aligns, { bold = false, size = 1 } = {}) {
+      const was = cells.map((t) => (t && typeof t === 'object' && t.was ? { v: t.was, s: true } : ''));
+      if (was.some(Boolean)) {
+        // Dòng phụ: giá niêm yết gạch ngang, chữ nhỏ, nằm trên giá đã giảm.
+        p.grid(was, fracs, aligns, { size: size * 0.85 });
+        y -= Math.round(2 * k);
+        cells = cells.map((t) => (t && typeof t === 'object' && t.was ? t.v : t));
+      }
       ctx.textBaseline = 'top';
       ctx.font = font(size, bold);
       const full = width - pad * 2;
@@ -206,13 +213,13 @@ function drawReceipt(ctx, width, order, m, qrImg) {
       p.text(it.name, { bold: true });
       const old = oldPrice(it);
       const head = `${fmtNum(it.qty)}${showUnit && it.unit ? ' ' + it.unit : ''} x `;
-      p.lr(old !== null ? [{ t: head }, { t: money(old), s: true }] : head + money(it.price), money(it.amount), { indent: 20 * p.k });
+      p.lr(old !== null ? [{ t: head }, { t: money(old), s: true }, { t: ' ' + money(it.price) }] : head + money(it.price), money(it.amount), { indent: 20 * p.k });
     }
   } else {
     // Mỗi sản phẩm: tên một dòng riêng (chạy hết bề ngang), dưới là ĐVT | SL | Đơn giá | T.Tiền cột cố định.
     const fr = showUnit ? [0.19, 0.14, 0.33, 0.34] : [0.2, 0.4, 0.4];
     const al = showUnit ? ['left', 'center', 'right', 'right'] : ['center', 'right', 'right'];
-    const price = (it) => { const old = oldTotal(it); return old !== null ? { v: money(old), s: true } : money(it.price); };
+    const price = (it) => { const old = oldPrice(it); return old !== null ? { v: money(it.price), was: money(old) } : money(it.price); };
     p.text('Sản phẩm', { bold: true, size: 0.9 });
     p.grid(showUnit ? ['ĐVT', 'SL', 'Đơn giá', 'T.Tiền'] : ['SL', 'Đơn giá', 'T.Tiền'], fr, al, { bold: true, size: 0.9 });
     p.rule();

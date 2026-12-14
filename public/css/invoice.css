@@ -90,11 +90,10 @@
 .invoice textarea.inv-input:hover { border-color: #bbb; }
 .invoice textarea.inv-input:focus { outline: none; border-color: #000; background: #fff; }
 
-/* Ô đơn giá đã giảm: giá niêm yết gạch ngang, bấm để sửa */
-.invoice .inv-struck { border: 1px solid transparent; background: #f4f4f4; border-radius: 3px; padding: 1px 3px; width: 100%; text-align: right; font: inherit; color: #000; cursor: pointer; font-variant-numeric: tabular-nums; }
-.invoice .inv-struck:hover { border-color: #bbb; }
-.invoice .inv-struck[hidden], .invoice input.inv-input[hidden] { display: none; }
-@media (pointer: coarse) { .invoice .inv-struck { min-height: 30px; } }
+/* Giảm giá: giá niêm yết gạch ngang ở trên, giá đã giảm ở dưới cùng hàng với SL / thành tiền */
+.inv-table .inv-was { display: block; font-size: .85em; color: #444; line-height: 1.2; }
+.inv-table .inv-was:empty { display: none; }
+.invoice .inv-grid tr.inv-num-row td { vertical-align: bottom; }
 
 /* Đầu hóa đơn: tên cửa hàng luôn một dòng (chữ tự nhỏ lại theo độ dài tên), địa chỉ / điện thoại canh trái */
 .inv-store-fit { container-type: inline-size; text-align: center; }
