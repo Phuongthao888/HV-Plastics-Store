@@ -100,9 +100,6 @@
 .inv-store-fit { container-type: inline-size; text-align: center; }
 .inv-store-fit .inv-store { white-space: nowrap; overflow: hidden; font-size: min(1.35em, calc(100cqi / (var(--n) * .7))); }
 .inv-contact { margin-top: 3px; line-height: 1.35; }
-.inv-phones { display: flex; gap: 4px; }
-.inv-phones > span:last-child { display: flex; flex-direction: column; }
-.inv-store-fit .inv-store { margin-bottom: 1em; }
 /* Tiêu đề nhỏ hơn tên cửa hàng một cỡ (tên cửa hàng tự co theo độ dài nên tiêu đề co theo) */
 .inv-store-fit .inv-title { font-size: clamp(.85em, calc(100cqi / (var(--n) * .7) * .82), 1.05em); }
-.inv-contact { font-style: italic; }
+.inv-contact { font-style: italic; text-align: center; }

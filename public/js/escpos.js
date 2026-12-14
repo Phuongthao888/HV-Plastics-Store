@@ -90,16 +90,6 @@ function pen(ctx, width, scale = 1) {
         y += lineH(size);
       }
     },
-    /** Nhãn ở đầu, các dòng nội dung thẳng hàng sau nhãn (vd: "ĐT:" + mỗi số một dòng). */
-    labeled(label, lines, { size = 1, italic = false } = {}) {
-      ctx.font = font(size, false, italic);
-      ctx.textBaseline = 'top';
-      const lw = ctx.measureText(label + ' ').width;
-      lines.forEach((l, i) => {
-        if (i === 0) ctx.fillText(label, pad, y);
-        for (const part of wrap(l, width - pad * 2 - lw)) { ctx.fillText(part, pad + lw, y); y += lineH(size); }
-      });
-    },
     /** Hai cột: trái tự xuống dòng, phải canh lề phải ở dòng cuối. */
     lr(left, right, { size = 1, bold = false, indent = 0 } = {}) {
       ctx.font = font(size, bold);
@@ -199,9 +189,8 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   ctx.fillStyle = '#000';
   ctx.strokeStyle = '#000';
   const nameSize = p.text(String(s.store_name || '').toUpperCase(), { size: 1.4, bold: true, align: 'center', fit: true }) || 1.4;
-  p.gap(22); // cách một dòng giữa tên cửa hàng và địa chỉ
-  if (show('inv_show_address')) p.text(s.store_address, { italic: true });
-  if (show('inv_show_phone') && phoneLines(s.store_phone).length) p.labeled('ĐT:', phoneLines(s.store_phone), { italic: true });
+  if (show('inv_show_address')) p.text(s.store_address, { italic: true, align: 'center' });
+  if (show('inv_show_phone')) phoneLines(s.store_phone).forEach((ph, i) => p.text((i ? '' : 'ĐT: ') + ph, { italic: true, align: 'center' }));
   p.gap(6);
   p.text(s.invoice_title || 'HÓA ĐƠN BÁN HÀNG', { size: Math.max(0.9, Math.min(1.1, nameSize * 0.82)), bold: true, align: 'center' });
   p.gap(4);
@@ -348,11 +337,8 @@ function textBytes(order, settings) {
   // Tên cửa hàng: chữ to gấp đôi chỉ khi vừa một dòng.
   const big2 = stripAccents(settings.store_name || '').length * 2 <= W;
   align(1); bold(true); big(big2); line(settings.store_name || ''); big(false); bold(false);
-  align(0);
-  line();
   if (settings.store_address && show('inv_show_address')) para(settings.store_address);
-  if (show('inv_show_phone')) phoneLines(settings.store_phone).forEach((ph, i) => para(ph, i ? '    ' : 'DT: '));
-  align(1);
+  if (show('inv_show_phone')) phoneLines(settings.store_phone).forEach((ph, i) => para((i ? '' : 'DT: ') + ph));
   bold(true); line(settings.invoice_title || 'HOA DON BAN HANG'); bold(false);
   align(0);
   lr('So: ' + (order.code || ''), fmtDate(order.created_at) || '');
