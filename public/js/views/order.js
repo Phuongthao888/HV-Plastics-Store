@@ -1,5 +1,5 @@
 // Màn hình bán hàng: tìm sản phẩm không dấu, nhập tay, sửa giá, chọn phương thức thanh toán, lưu & in hóa đơn.
-import { $, $$, esc, fmtMoney, fmtNum, parseNum, norm, toast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
+import { $, $$, esc, fmtMoney, fmtNum, parseNum, norm, toast, undoToast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice, discountNote, wasHtml } from '../invoice.js';
@@ -8,6 +8,8 @@ import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
 
 const DRAFT_KEY = 'hv-draft-order';
+// Đơn đang soạn dở được cất tạm ở đây khi mở một hóa đơn cũ để sửa; sửa xong / hủy sửa thì lấy lại.
+const STASH_KEY = 'hv-draft-stash';
 const DEFAULT_STATUS = { cash: 'paid', transfer: 'unpaid', debt: 'unpaid' };
 
 let draft = loadDraft();
@@ -65,7 +67,49 @@ function defaultQrId() {
 function draftOrder() {
   const total = draft.items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
   const paid_amount = draft.status === 'unpaid' ? Math.min(Number(draft.prepaid) || 0, total) : 0;
-  return { ...draft, total, paid_amount, qr: store.qr.find((q) => q.id === draft.qr_id) || null };
+  const ed = draft.editing ? { code: draft.editing.code, created_at: draft.editing.created_at } : {};
+  return { ...draft, ...ed, total, paid_amount, qr: store.qr.find((q) => q.id === draft.qr_id) || null };
+}
+
+/**
+ * Mở hóa đơn đã lưu trong màn Bán hàng để sửa (lưu / in nhầm). Đơn đang soạn dở (nếu có) được cất lại,
+ * sửa xong hoặc hủy sửa thì hiện lại. Gọi từ màn Hóa đơn.
+ */
+export function startEdit(order) {
+  if (!draft.editing && hasDraftContent()) {
+    try { localStorage.setItem(STASH_KEY, JSON.stringify(draft)); } catch { /* bỏ qua */ }
+  }
+  const unpaid = order.status !== 'paid';
+  draft = {
+    ...emptyDraft(),
+    items: (order.items || []).map((it, i) => ({
+      key: `e${order.id}-${i}-${Date.now()}`, product_id: it.product_id || null, name: it.name || '', unit: it.unit || '',
+      qty: Number(it.qty) || 0, price: Number(it.price) || 0, list_price: it.list_price ?? null,
+    })),
+    method: order.method || 'cash',
+    status: unpaid ? 'unpaid' : 'paid',
+    statusTouched: true,
+    prepaid: unpaid ? Number(order.paid_amount) || 0 : 0,
+    qr_id: order.qr_id || null,
+    customer_id: order.customer_id || null,
+    customer_name: order.customer_name || '',
+    customer_phone: order.customer_phone || '',
+    customer_address: order.customer_address || '',
+    note: order.note || '',
+    editing: { id: order.id, code: order.code, created_at: order.created_at },
+  };
+  currentIdx = -1;
+  saveDraft();
+  location.hash = '#/order';
+}
+
+/** Thoát chế độ sửa: lấy lại đơn đang soạn dở đã cất (nếu có). */
+function leaveEdit() {
+  let stash = null;
+  try { stash = JSON.parse(localStorage.getItem(STASH_KEY)); localStorage.removeItem(STASH_KEY); } catch { /* bỏ qua */ }
+  draft = stash && Array.isArray(stash.items) ? { ...emptyDraft(), ...stash, editing: null } : emptyDraft();
+  currentIdx = -1;
+  saveDraft();
 }
 
 export function render(el) {
@@ -140,6 +184,10 @@ export function render(el) {
       </div>
 
       <div class="pos-side">
+        ${draft.editing ? `<div class="edit-banner" role="status">
+          <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+          <span class="grow">Đang sửa hóa đơn <b class="mono">${esc(draft.editing.code)}</b> · mã đơn và ngày lập giữ nguyên</span>
+        </div>` : ''}
         <div class="price-bar">
           <label class="switch" title="Tắt: đơn giá lấy theo giá niêm yết và bị khóa. Bật: sửa giá (giảm giá) cho khách này.">
             <input type="checkbox" id="manual-price" role="switch" ${draft.manualPrice && store.isOwner ? 'checked' : ''}${store.isOwner ? '' : ' disabled'}><span class="switch-track"></span>
@@ -156,9 +204,9 @@ export function render(el) {
           </div>
           <div class="draft-state" id="draft-state" aria-live="polite"></div>
           <div class="row">
-            <button class="btn" id="btn-reset" type="button">Làm mới</button>
+            <button class="btn" id="btn-reset" type="button">${draft.editing ? 'Hủy sửa' : 'Làm mới'}</button>
             <span class="spacer"></span>
-            <button class="btn" id="btn-save" type="button">Lưu đơn</button>
+            <button class="btn" id="btn-save" type="button">${draft.editing ? 'Lưu thay đổi' : 'Lưu đơn'}</button>
             <button class="btn btn-primary btn-lg" id="btn-save-print" type="button">
               <svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>Lưu &amp; In
             </button>
@@ -179,6 +227,12 @@ export function render(el) {
   renderInvoiceBox();
   renderPayment();
   $('#btn-reset', el).onclick = async () => {
+    if (draft.editing) {
+      if (!(await confirmBox(`Bỏ các thay đổi trên hóa đơn ${draft.editing.code}? Hóa đơn đã lưu giữ nguyên như cũ.`, { title: 'Hủy sửa hóa đơn', okLabel: 'Hủy sửa', cancelLabel: 'Tiếp tục sửa' }))) return;
+      leaveEdit();
+      render(root);
+      return;
+    }
     if (hasDraftContent() && !(await confirmReset())) return;
     resetDraft();
   };
@@ -814,19 +868,22 @@ async function submit(print) {
 
   saving = true;
   try {
-    const order = await api.post('/api/orders', {
+    const payload = {
       items: draft.items.map(({ product_id, name, unit, qty, price, list_price }) => ({ product_id, name, unit, qty, price, list_price })),
       method: draft.method, status: draft.status, paid_amount: prepaid, qr_id: draft.method === 'transfer' ? draft.qr_id : null,
       customer_id: draft.customer_id, customer_name: draft.customer_name, customer_phone: draft.customer_phone, customer_address: draft.customer_address, note: draft.note,
-    });
-    draft = emptyDraft();
-    currentIdx = -1;
-    saveDraft();
-    await Promise.all([store.reloadProducts(), store.reloadCustomers()]).catch(() => {});
+    };
+    const editing = draft.editing;
+    const order = editing ? await api.put(`/api/orders/${editing.id}/edit`, payload) : await api.post('/api/orders', payload);
+    if (editing) leaveEdit();
+    else { draft = emptyDraft(); currentIdx = -1; saveDraft(); }
+    const reload = () => Promise.all([store.reloadProducts(), store.reloadCustomers()]).catch(() => {});
+    await reload();
     render(root);
-    toast(`Đã lưu đơn ${order.code}`);
+    if (editing) undoToast(`Đã cập nhật hóa đơn ${order.code}`, order.undo, reload);
+    else toast(`Đã lưu đơn ${order.code}`);
     if (print) await printOrder(order);
-    showDone(order);
+    showDone(order, !!editing);
   } catch (e) {
     toast(e.message, 'error');
   } finally {
@@ -834,13 +891,13 @@ async function submit(print) {
   }
 }
 
-function showDone(order) {
+function showDone(order, edited = false) {
   const body = document.createElement('div');
-  body.innerHTML = `<div class="row" style="margin-bottom:12px"><span class="badge badge-ok">Đã lưu</span>
+  body.innerHTML = `<div class="row" style="margin-bottom:12px"><span class="badge badge-ok">${edited ? 'Đã cập nhật' : 'Đã lưu'}</span>
       <span class="bold mono">${esc(order.code)}</span><span class="spacer"></span><span class="bold">${fmtMoney(order.total)}</span></div>
     <div class="paper-preview">${renderInvoice(order)}</div>`;
   const dlg = modal({
-    title: 'Hoàn tất đơn hàng',
+    title: edited ? 'Đã sửa hóa đơn' : 'Hoàn tất đơn hàng',
     body,
     actions: [
       { label: 'In hóa đơn', onClick: async (close, back) => { await printOrder(order, { copies: readCopies(back) }); return false; } },

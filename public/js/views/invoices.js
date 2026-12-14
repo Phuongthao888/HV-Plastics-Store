@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { renderInvoice } from '../invoice.js';
 import { printOrder, copiesHtml, readCopies } from '../printer.js';
 import { openOrder } from './payments.js';
+import { startEdit } from './order.js';
 
 const LIMIT = 300;
 const PRINT_ICON = '<svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>';
@@ -137,6 +138,8 @@ function viewHtml(o) {
   return `<div class="ib-actions row">
       ${copiesHtml()}
       <button type="button" class="btn btn-primary" data-print>${PRINT_ICON}In hóa đơn</button>
+      <button type="button" class="btn" data-edit title="Mở hóa đơn ở màn Bán hàng để sửa sản phẩm, giá, khách hàng, thanh toán rồi in lại">
+        <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Sửa hóa đơn</button>
       <button type="button" class="btn" data-detail>Chi tiết / thanh toán</button>
       <span class="spacer"></span>
       <span class="small muted">${o.print_count ? `Đã in ${o.print_count} lần` : 'Chưa in lần nào'}</span>
@@ -156,6 +159,11 @@ function drawView(box, o, onClose) {
     if (row) row.print_count = next.print_count;
     renderList();
     if (box.isConnected) drawView(box, next, onClose);
+  };
+  $('[data-edit]', box).onclick = () => {
+    onClose?.();
+    cache.delete(o.id);
+    startEdit(o);
   };
   $('[data-detail]', box).onclick = () => {
     onClose?.();
