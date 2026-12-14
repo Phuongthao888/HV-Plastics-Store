@@ -150,6 +150,7 @@ const DEFAULT_SETTINGS = {
   print_driver: 'browser',
   printer_address: '',
   low_stock: '5',
+  track_stock: '0', // mặc định không tính tồn kho (cửa hàng quản lý tồn ở nơi khác)
 };
 
 // ---------- tiện ích ----------
@@ -223,7 +224,13 @@ function getColumns() {
   return db.prepare('SELECT col, label, type, role, position, visible FROM product_columns ORDER BY position, col').all();
 }
 
+/** Có theo dõi tồn kho không (Cài đặt › Theo dõi tồn kho). Tắt: bán / hủy đơn / nhập hàng không đổi tồn, không ghi lịch sử kho. */
+function trackStock() {
+  return db.prepare("SELECT value FROM settings WHERE key = 'track_stock'").get()?.value === '1';
+}
+
 function roleColumn(role) {
+  if (role === 'stock' && !trackStock()) return null;
   const row = db.prepare('SELECT col, type FROM product_columns WHERE role = ?').get(role);
   return row || null;
 }

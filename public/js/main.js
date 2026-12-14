@@ -22,6 +22,8 @@ let current = null;
 function route() {
   let name = location.hash.replace(/^#\/?/, '').split('?')[0] || 'order';
   if (!VIEWS[name] || (!store.isOwner && !STAFF_VIEWS.has(name))) name = 'order';
+  if (name === 'receipts' && !store.trackStock) name = 'order';
+  document.body.classList.toggle('no-stock', !store.trackStock);
   const mod = VIEWS[name];
   current = mod;
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));

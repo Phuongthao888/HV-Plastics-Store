@@ -342,7 +342,7 @@ export async function openOrder(id, onChange) {
         ${o.method === 'transfer' ? `<div><div class="small bold" style="margin-bottom:6px">Mã QR</div>
           <select class="select" data-qr><option value="">— Không in QR —</option>${store.qr.map((q) => `<option value="${q.id}"${q.id === o.qr_id ? ' selected' : ''}>${esc(q.label)}</option>`).join('')}</select></div>` : ''}
         <button class="btn btn-primary" data-print><svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>In hóa đơn</button>
-        <button class="btn btn-danger owner-only" data-delete>Hủy đơn (hoàn lại tồn kho)</button>
+        <button class="btn btn-danger owner-only" data-delete>${store.trackStock ? 'Hủy đơn (hoàn lại tồn kho)' : 'Hủy đơn'}</button>
       </div></div>`;
   };
   draw();
@@ -404,7 +404,7 @@ export async function openOrder(id, onChange) {
     }
     if (e.target.closest('[data-delete]')) {
       // Chỉ sản phẩm còn trong danh sách mới được cộng lại tồn kho.
-      const restock = (o.items || []).filter((it) => it.product_id && store.products.some((p) => p.id === it.product_id));
+      const restock = store.trackStock ? (o.items || []).filter((it) => it.product_id && store.products.some((p) => p.id === it.product_id)) : [];
       if (!(await confirmBox(`Hủy đơn ${o.code}? Đơn sẽ bị xóa vĩnh viễn, không khôi phục được.`, {
         title: 'Xác nhận hủy đơn',
         okLabel: 'Hủy đơn',
@@ -413,7 +413,7 @@ export async function openOrder(id, onChange) {
         html: `<div class="cf-orders">${orderDetailHtml(o)}</div>`,
         note: restock.length
           ? `Tồn kho được cộng lại: ${restock.map((it) => `${it.name} +${new Intl.NumberFormat('vi-VN').format(it.qty)}`).join(', ')}.`
-          : 'Đơn không có sản phẩm nào trong danh sách nên tồn kho không đổi.',
+          : store.trackStock ? 'Đơn không có sản phẩm nào trong danh sách nên tồn kho không đổi.' : undefined,
       }))) return;
       try {
         const r = await api.del(`/api/orders/${o.id}`);

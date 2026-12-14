@@ -83,7 +83,14 @@ export const store = {
     return { name: norm(this.name(p)), all: norm(this.columns.map((c) => p[c.col]).filter((v) => v !== null && v !== undefined).join(' | ')) };
   },
 
-  col(role) { return this.columns.find((c) => c.role === role)?.col || null; },
+  /** Cài đặt › Theo dõi tồn kho. Tắt (mặc định): không trừ kho, không cảnh báo hết hàng, ẩn cột tồn kho và Nhập hàng. */
+  get trackStock() { return this.settings?.track_stock === '1'; },
+  /** Cột đang hiện ở bảng / form sản phẩm (bỏ cột tồn kho khi không theo dõi tồn). */
+  shownColumns(all = false) { return this.columns.filter((c) => (all || c.visible) && (c.role !== 'stock' || this.trackStock)); },
+  col(role) {
+    if (role === 'stock' && !this.trackStock) return null;
+    return this.columns.find((c) => c.role === role)?.col || null;
+  },
   value(p, role) { const c = this.col(role); return c ? p[c] : null; },
   name(p) {
     const v = this.value(p, 'name');

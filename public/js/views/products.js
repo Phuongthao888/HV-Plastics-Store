@@ -82,7 +82,7 @@ function filtered() {
 }
 
 function renderTable() {
-  const cols = store.columns.filter((c) => c.visible);
+  const cols = store.shownColumns();
   const list = filtered();
   const shown = list.slice(0, state.limit);
   const low = store.lowStock();
@@ -189,7 +189,7 @@ async function confirmDeleteProducts(list) {
     usage = r.products;
     unpaid = r.unpaid_orders;
   } catch (e) { toast(e.message, 'error'); return false; }
-  const cols = store.columns.filter((c) => c.visible);
+  const cols = store.shownColumns();
   const val = (p, c) => {
     const v = p[c.col];
     if (v === null || v === undefined || v === '') return '<span class="muted">—</span>';
@@ -212,7 +212,7 @@ async function confirmDeleteProducts(list) {
       </tbody></table>
     </div></div>`;
   } else {
-    const show = cols.filter((c) => ['sku', 'name', 'unit', 'price', 'stock'].includes(c.role));
+    const show = cols.filter((c) => ['sku', 'name', 'unit', 'price', 'stock'].includes(c.role) && (c.role !== 'stock' || store.trackStock));
     html = `<div class="cf-orders"><div class="cf-order" style="padding:6px 8px"><table class="cf-items">
       <thead><tr>${show.map((c) => `<th class="${c.type === 'REAL' ? 'num' : ''}">${esc(c.label)}</th>`).join('')}<th>Đã bán</th></tr></thead>
       <tbody>${list.map((p) => `<tr>${show.map((c) => `<td class="${c.type === 'REAL' ? 'num' : ''}">${val(p, c)}</td>`).join('')}<td class="nowrap">${sold(usage[p.id])}</td></tr>`).join('')}</tbody>
@@ -286,7 +286,7 @@ function inlineEdit(cell, p) {
 function openForm(p) {
   const body = document.createElement('form');
   body.className = 'form-grid';
-  body.innerHTML = store.columns.map((c) => {
+  body.innerHTML = store.shownColumns(true).map((c) => {
     const v = p ? p[c.col] : '';
     const val = v === null || v === undefined ? '' : c.type === 'REAL' ? fmtNum(v) : v;
     const hint = c.role === 'stock' && p ? '<span class="field-hint">Đổi số này sẽ ghi vào lịch sử kho</span>' : '';

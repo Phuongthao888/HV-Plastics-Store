@@ -570,3 +570,7 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   .topbar-btn[hidden] { display: none; }
   #back-btn svg { width: 26px; height: 26px; }
 }
+
+/* Không theo dõi tồn kho: ẩn Nhập hàng, ngưỡng sắp hết hàng. */
+body.no-stock .stock-only { display: none !important; }
+form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }

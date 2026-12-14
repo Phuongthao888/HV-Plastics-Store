@@ -35,6 +35,7 @@ function nowText() {
 function formSettings(form) {
   const out = Object.fromEntries(new FormData(form));
   for (const [k] of SHOW_FLAGS) out[k] = form.elements[k]?.checked ? '1' : '0';
+  out.track_stock = form.elements.track_stock?.checked ? '1' : '0';
   return out;
 }
 
@@ -88,7 +89,8 @@ export function render(el) {
             <label class="field"><span>Số điện thoại</span><input class="input" name="store_phone" value="${esc(s.store_phone)}"></label>
             <label class="field"><span>Tiêu đề hóa đơn</span><input class="input" name="invoice_title" value="${esc(s.invoice_title)}"></label>
             <label class="field full"><span>Lời chào cuối hóa đơn</span><input class="input" name="invoice_footer" value="${esc(s.invoice_footer)}"></label>
-            <label class="field"><span>Ngưỡng cảnh báo sắp hết hàng</span><input class="input" name="low_stock" type="number" min="0" value="${esc(s.low_stock)}"></label>
+            <label class="check field full"><input type="checkbox" name="track_stock"${s.track_stock === '1' ? ' checked' : ''}> Theo dõi tồn kho (bán hàng trừ kho, cảnh báo hết hàng, phiếu nhập hàng)</label>
+            <label class="field" data-stock-only><span>Ngưỡng cảnh báo sắp hết hàng</span><input class="input" name="low_stock" type="number" min="0" value="${esc(s.low_stock)}"></label>
           </div>
           ${templateFields(s)}
           <div class="form-grid" style="margin-top:12px">
