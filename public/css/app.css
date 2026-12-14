@@ -621,3 +621,39 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
   /* Cột biểu tượng: chữ nhỏ dưới biểu tượng giống các mục menu. */
   .nav-back:not([hidden]) { flex-direction: column; gap: 3px; font-size: 11px; line-height: 1.2; padding: 8px 2px; text-align: center; justify-content: center; }
 }
+
+/* ---------- Hóa đơn: danh sách + xem hóa đơn ---------- */
+.ib-filters { flex-wrap: wrap; gap: 8px; }
+.ib-filters #ib-q { flex: 1 1 240px; min-width: 0; }
+.ib-filters input[type=date] { width: 140px; }
+.ib-filters select { width: auto; }
+.ib-dates { gap: 8px; flex-wrap: nowrap; }
+.ib-wrap { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.ib-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(100dvh - 260px); overflow-y: auto; padding: 2px; }
+.ib-item { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; cursor: pointer; }
+.ib-item:hover { border-color: var(--border-strong); }
+.ib-item.active { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.ib-item .row { gap: 6px; flex-wrap: nowrap; }
+.ib-cust { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ib-names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-badges { margin-top: 2px; }
+.ib-view { position: sticky; top: 12px; }
+.ib-actions { gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+@media (max-width: 1000px) and (min-width: 761px) {
+  .ib-wrap { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .ib-wrap { grid-template-columns: minmax(0, 1fr); }
+  .ib-view { display: none; }
+  .ib-list { max-height: none; overflow: visible; }
+  .ib-filters #ib-q { flex-basis: 100%; }
+  .ib-filters .seg { width: 100%; }
+  .ib-filters .seg button { flex: 1 1 auto; justify-content: center; padding: 6px 8px; }
+  .ib-dates { width: 100%; }
+  .ib-filters label { flex: 1 1 40%; }
+  .ib-filters input[type=date] { width: 100%; }
+  .ib-filters select { flex: 1 1 100%; }
+  .ib-modal .ib-actions .btn { flex: 1 1 0; min-height: 44px; justify-content: center; }
+  .ib-modal .ib-actions .spacer { display: none; }
+  .ib-modal .ib-actions > .small { flex-basis: 100%; }
+}

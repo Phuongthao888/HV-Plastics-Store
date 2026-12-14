@@ -6,6 +6,7 @@ import { initMobile, onRoute } from './mobile.js';
 import * as dashboard from './views/dashboard.js';
 import * as order from './views/order.js';
 import * as payments from './views/payments.js';
+import * as invoices from './views/invoices.js';
 import * as products from './views/products.js';
 import * as customers from './views/customers.js';
 import * as debts from './views/debts.js';
@@ -13,9 +14,9 @@ import * as receipts from './views/receipts.js';
 import * as reports from './views/reports.js';
 import * as settings from './views/settings.js';
 
-const VIEWS = { dashboard, reports, order, payments, debts, customers, products, receipts, settings };
+const VIEWS = { dashboard, reports, order, payments, invoices, debts, customers, products, receipts, settings };
 // Màn hình tài khoản nhân viên được mở.
-const STAFF_VIEWS = new Set(['order', 'payments', 'debts', 'customers', 'products']);
+const STAFF_VIEWS = new Set(['order', 'payments', 'invoices', 'debts', 'customers', 'products']);
 const view = $('#view');
 let current = null;
 
