@@ -603,7 +603,8 @@ function optNumber(v) {
   return Number.isNaN(n) || n < 0 ? null : n;
 }
 
-function createOrder(data, opts = {}) {
+/** Làm sạch danh sách sản phẩm của đơn; opts.lockPrice: sản phẩm có giá niêm yết bán theo giá niêm yết. */
+function cleanOrderItems(data, opts = {}) {
   const items = Array.isArray(data.items) ? data.items : [];
   const priceCol = opts.lockPrice ? roleColumn('price') : null;
   const listPrice = (id) => {
@@ -631,6 +632,11 @@ function createOrder(data, opts = {}) {
     if (Number.isNaN(it.qty) || it.qty <= 0) throw httpError(400, `Số lượng của "${it.name}" không hợp lệ`);
     if (Number.isNaN(it.price) || it.price < 0) throw httpError(400, `Giá của "${it.name}" không hợp lệ`);
   }
+  return clean;
+}
+
+function createOrder(data, opts = {}) {
+  const clean = cleanOrderItems(data, opts);
   const method = METHODS.includes(data.method) ? data.method : 'cash';
   let status = STATUSES.includes(data.status) ? data.status : method === 'debt' ? 'unpaid' : 'paid';
   let qrId = null;
@@ -670,6 +676,92 @@ function createOrder(data, opts = {}) {
       if (productId) changeStock(productId, -it.qty, 'Bán hàng', id);
     });
     return getOrder(id);
+  });
+}
+
+/**
+ * Sửa toàn bộ đơn đã lưu (sản phẩm, khách, ghi chú, thanh toán); giữ nguyên mã đơn và ngày tạo.
+ * Trả về { order, snap } — snap dùng để hoàn tác (restoreEditedOrder).
+ * Thanh toán: giữ các lần thu cũ nếu vẫn khớp; không khớp thì ghi lại theo trạng thái mới.
+ */
+function editOrder(id, data, opts = {}) {
+  const o = getOrder(id);
+  if (!o) throw httpError(404, 'Không tìm thấy đơn hàng');
+  const clean = cleanOrderItems(data, opts);
+  const method = METHODS.includes(data.method) ? data.method : o.method;
+  let status = STATUSES.includes(data.status) ? data.status : o.status;
+  let qrId = null;
+  if (method === 'transfer') {
+    qrId = data.qr_id ? Number(data.qr_id) : null;
+    if (qrId && !getQr(qrId)) throw httpError(400, 'Mã QR đã chọn không tồn tại');
+  }
+  return transaction(() => {
+    const snap = {
+      row: db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id),
+      items: db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(o.id),
+      payments: orderPayments(o.id),
+    };
+    const t = now();
+    const why = `Sửa đơn ${o.code}`;
+    // Tồn kho (khi bật tính tồn): trả lại hàng của đơn cũ, trừ hàng của đơn mới.
+    for (const it of snap.items) if (it.product_id && getProduct(it.product_id)) changeStock(it.product_id, it.qty, why, o.id);
+    db.prepare('DELETE FROM order_items WHERE order_id = ?').run(o.id);
+    const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, unit, qty, price, amount, position, list_price) VALUES (?,?,?,?,?,?,?,?,?)');
+    clean.forEach((it, i) => {
+      const productId = it.product_id && getProduct(it.product_id) ? it.product_id : null;
+      ins.run(o.id, productId, it.name, it.unit, it.qty, it.price, Math.round(it.qty * it.price), i, it.list_price);
+      if (productId) changeStock(productId, -it.qty, why, o.id);
+    });
+    const total = clean.reduce((s, it) => s + Math.round(it.qty * it.price), 0);
+
+    // Số tiền khách đã trả theo trạng thái mới.
+    let paid;
+    if (status === 'paid') paid = total;
+    else {
+      const n = parseNumber(data.paid_amount);
+      paid = Number.isNaN(n) || n <= 0 ? 0 : Math.round(n);
+      if (paid > total) throw httpError(400, 'Số tiền khách trả trước lớn hơn tổng đơn');
+      if (total > 0 && paid === total) status = 'paid';
+    }
+    const sum = snap.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    if (Math.round(sum) !== paid) {
+      if (status === 'paid' && sum > 0 && sum < paid) {
+        insertPayment(o.id, paid - sum, payMethod(method), 'Thu thêm sau khi sửa đơn', t);
+      } else {
+        db.prepare('DELETE FROM order_payments WHERE order_id = ?').run(o.id);
+        if (paid > 0) insertPayment(o.id, paid, payMethod(method), status === 'paid' ? null : 'Trả trước khi lên đơn', o.paid_at || o.created_at);
+      }
+    }
+    const customerId = resolveCustomer(data);
+    const str = (v) => (v ? String(v).trim() || null : null);
+    db.prepare(`UPDATE orders SET customer_name = ?, customer_phone = ?, customer_address = ?, note = ?, method = ?, status = ?, qr_id = ?,
+        total = ?, customer_id = ?, paid_amount = ?, paid_at = ?, updated_at = ? WHERE id = ?`).run(
+      str(data.customer_name), str(data.customer_phone), str(data.customer_address), str(data.note), method, status, qrId,
+      total, customerId, paid, status === 'paid' ? (o.status === 'paid' && o.paid_at ? o.paid_at : t) : null, t, o.id,
+    );
+    return { order: getOrder(o.id), snap };
+  });
+}
+
+/** Hoàn tác sửa đơn: trả lại đúng sản phẩm, thông tin, các lần thu tiền và tồn kho như trước khi sửa. */
+function restoreEditedOrder({ row, items, payments }) {
+  return transaction(() => {
+    const cur = getOrder(row.id);
+    if (!cur) throw httpError(409, `Đơn ${row.code} đã bị hủy, không hoàn tác được`);
+    const why = `Hoàn tác sửa đơn ${row.code}`;
+    for (const it of cur.items) if (it.product_id && getProduct(it.product_id)) changeStock(it.product_id, it.qty, why, row.id);
+    db.prepare('DELETE FROM order_items WHERE order_id = ?').run(row.id);
+    db.prepare('DELETE FROM order_payments WHERE order_id = ?').run(row.id);
+    const keys = Object.keys(row).filter((k) => k !== 'id' && /^[a-z_]+$/.test(k));
+    const r = row.customer_id && !getCustomer(row.customer_id) ? { ...row, customer_id: null } : row;
+    db.prepare(`UPDATE orders SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => r[k]), row.id);
+    for (const it of items) {
+      const productId = it.product_id && getProduct(it.product_id) ? it.product_id : null;
+      insertRow('order_items', { ...it, product_id: productId });
+      if (productId) changeStock(productId, -it.qty, why, row.id);
+    }
+    for (const p of payments) insertRow('order_payments', p);
+    return getOrder(row.id);
   });
 }
 
@@ -1469,7 +1561,7 @@ module.exports = {
   conn: db, DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
   getColumns, roleColumn, addColumn, updateColumn, reorderColumns, dropColumn,
   listProducts, getProduct, createProduct, updateProduct, deleteProducts, productUsage, adjustStock, stockMoves, importProducts,
-  listQr, getQr, saveQr, deleteQr,
+  listQr, getQr, saveQr, deleteQr, editOrder, restoreEditedOrder,
   PAY_METHODS, addPayment, deletePayment, restoreOrderPayments, paymentSnapshot,
   debtSummary, debtOrders, collectDebt, restoreDebt,
   listReceipts, getReceipt, listSuppliers, createReceipt, deleteReceipt, restoreReceipt,

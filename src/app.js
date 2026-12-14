@@ -32,7 +32,7 @@ const MIME = {
 const STAFF_ROUTES = new Set([
   'POST /api/login', 'POST /api/logout', 'POST /api/undo/:token', 'GET /api/me', 'GET /api/bootstrap', 'GET /api/sync', 'POST /api/sync',
   'GET /api/products', 'GET /api/products/:id/moves', 'GET /api/columns', 'GET /api/qr', 'GET /api/settings',
-  'GET /api/orders', 'POST /api/orders', 'POST /api/orders/status', 'GET /api/orders/:id', 'PUT /api/orders/:id',
+  'GET /api/orders', 'POST /api/orders', 'POST /api/orders/status', 'GET /api/orders/:id', 'PUT /api/orders/:id', 'PUT /api/orders/:id/edit',
   'POST /api/orders/:id/payments', 'POST /api/orders/:id/printed', 'POST /api/printer/raw', 'POST /api/printer/ping', 'GET /api/printer/agent', 'GET /api/printer/kiosk/download', 'GET /api/agent/next', 'POST /api/agent/done/:id', 'GET /api/orders/:id/receipt.txt',
   'GET /api/customers', 'POST /api/customers', 'GET /api/customers/:id', 'PUT /api/customers/:id',
   'GET /api/debts', 'GET /api/debts/orders', 'POST /api/debts/collect',
@@ -167,6 +167,13 @@ route('PUT', '/api/orders/:id', ({ params, body, user }) => {
   const o = db.updateOrder(params.id, body);
   if (before && prev.status !== o.status) o.undo = offerUndo('Đổi trạng thái', () => db.restoreStatus(before));
   return o;
+});
+// Sửa toàn bộ đơn đã lưu (lưu / in nhầm). Nhân viên: giá theo niêm yết, không chuyển đơn đã thanh toán về chưa thanh toán.
+route('PUT', '/api/orders/:id/edit', ({ params, body, user }) => {
+  const prev = db.getOrder(params.id);
+  if (!isOwner(user) && body.status === 'unpaid' && prev?.status !== 'unpaid') forbid('Nhân viên không được chuyển đơn về “chưa thanh toán”');
+  const { order, snap } = db.editOrder(params.id, body, { lockPrice: !isOwner(user) });
+  return { ...order, undo: offerUndo('Sửa đơn', () => db.restoreEditedOrder(snap)) };
 });
 route('DELETE', '/api/orders/:id', ({ params, query }) => {
   const snap = db.deleteOrder(params.id, query.restore !== '0');
