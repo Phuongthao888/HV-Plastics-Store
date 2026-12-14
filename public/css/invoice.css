@@ -89,3 +89,9 @@
 .invoice textarea.inv-input { display: block; width: 100%; resize: none; overflow: hidden; border: 1px solid transparent; background: transparent; border-radius: 3px; padding: 1px 3px; font: inherit; line-height: 1.3; color: #000; }
 .invoice textarea.inv-input:hover { border-color: #bbb; }
 .invoice textarea.inv-input:focus { outline: none; border-color: #000; background: #fff; }
+
+/* Ô đơn giá đã giảm: giá niêm yết gạch ngang, bấm để sửa */
+.invoice .inv-struck { border: 1px solid transparent; background: #f4f4f4; border-radius: 3px; padding: 1px 3px; width: 100%; text-align: right; font: inherit; color: #000; cursor: pointer; font-variant-numeric: tabular-nums; }
+.invoice .inv-struck:hover { border-color: #bbb; }
+.invoice .inv-struck[hidden], .invoice input.inv-input[hidden] { display: none; }
+@media (pointer: coarse) { .invoice .inv-struck { min-height: 30px; } }

@@ -3,6 +3,7 @@ import { $, $$, esc, fmtMoney, fmtNum, parseNum, norm, toast, modal, confirmBox,
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice, discountNote } from '../invoice.js';
+import { oldPrice } from '../paper.js';
 import { printOrder } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
@@ -414,7 +415,26 @@ async function addNewProduct({ name, unit, qty, price }) {
 }
 
 function focusField(i, f) {
-  setTimeout(() => { const inp = $(`#invoice-box tr[data-i="${i}"] [data-f="${f}"]`, root); inp?.focus(); inp?.select(); }, 0);
+  setTimeout(() => { const inp = $(`#invoice-box tr[data-i="${i}"] [data-f="${f}"]`, root); if (inp?.hidden) showPriceInput(inp); inp?.focus(); inp?.select(); }, 0);
+}
+
+/** Ô đơn giá đang hiện giá gạch ngang: mở ô nhập để sửa. */
+function showPriceInput(inp) {
+  const btn = inp.parentElement.querySelector('[data-show-price]');
+  if (btn) btn.hidden = true;
+  inp.hidden = false;
+}
+
+/** Rời ô đơn giá: giá thấp hơn niêm yết thì quay lại hiện giá niêm yết gạch ngang. */
+function syncStruck(inp) {
+  const tr = inp.closest('tr[data-i]');
+  const it = tr && draft.items[Number(tr.dataset.i)];
+  const btn = inp.parentElement.querySelector('[data-show-price]');
+  if (!it || !btn) return;
+  const old = oldPrice(it);
+  btn.hidden = old === null;
+  inp.hidden = old !== null;
+  if (old !== null) btn.firstElementChild.textContent = fmtNum(old);
 }
 
 function bindManual() {
@@ -648,6 +668,14 @@ function renderInvoiceBox() {
   };
   box.onclick = (e) => {
     // Nút − / + số lượng: đổi giá trị ô rồi cho chạy chung đường cập nhật với khi gõ tay.
+    const show = e.target.closest('[data-show-price]');
+    if (show) {
+      const inp = $('input[data-f="price"]', show.parentElement);
+      showPriceInput(inp);
+      inp.focus();
+      inp.select();
+      return;
+    }
     const step = e.target.closest('[data-qstep]');
     if (step) {
       const inp = $('input[data-f="qty"]', step.parentElement);
@@ -680,6 +708,7 @@ function renderInvoiceBox() {
   box.addEventListener('focusout', (e) => {
     // Rời khỏi hóa đơn thì dựng lại để cập nhật định dạng số và cảnh báo tồn kho.
     if (e.target.dataset?.f && !box.contains(e.relatedTarget)) renderInvoiceBox();
+    else if (e.target.dataset?.f === 'price') syncStruck(e.target);
   });
 }
 

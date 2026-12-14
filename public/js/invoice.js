@@ -49,9 +49,11 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
       const warn = it.stock !== null && it.stock !== undefined && Number(it.qty) > it.stock
         ? `<div class="inv-warn">${it.stock > 0 ? `Tồn kho chỉ còn ${fmtNum(it.stock)}` : `Hết hàng (tồn ${fmtNum(it.stock)})`}</div>` : '';
       const custom = `<div data-disc>${discountNote(it)}</div>`;
+      // Được giảm giá: ô đơn giá hiện giá niêm yết gạch ngang (thành tiền đã theo giá giảm); bấm vào để sửa lại giá.
+      const old = oldPrice(it);
       const priceCell = priceEditable(it)
-        ? `<input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá">`
-        : `<span class="inv-locked" title="Bật “Chỉnh sửa giá thủ công” để đổi giá">${money(it.price)}</span>`;
+        ? `<button type="button" class="inv-struck" data-show-price title="Bấm để sửa giá"${old === null ? ' hidden' : ''}><s>${old === null ? '' : money(old)}</s></button><input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá"${old === null ? '' : ' hidden'}>`
+        : `<span class="inv-locked" title="Bật “Chỉnh sửa giá thủ công” để đổi giá">${old === null ? money(it.price) : `<s>${money(old)}</s>`}</span>`;
       // Tên: ô nhiều dòng tự giãn theo nội dung, tên dài xuống dòng thay vì bị cắt.
       return `<tr data-i="${i}" class="inv-name-row">
         <td colspan="4"><div class="inv-name-line"><textarea class="inv-input name" data-f="name" rows="1" aria-label="Tên sản phẩm">${esc(it.name)}</textarea>
