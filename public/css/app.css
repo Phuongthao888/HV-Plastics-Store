@@ -587,3 +587,22 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
 .pos-flash-qty { flex-shrink: 0; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, .5); font-weight: 600; }
 @media (max-width: 1100px) { .pos-flash { top: auto; bottom: calc(140px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px); } .pos-flash.show { transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .pos-flash { transition: none; } }
+
+/* ---------- iPad / máy tính bảng cảm ứng ---------- */
+@media (pointer: coarse) and (min-width: 761px) {
+  /* Chữ ô nhập 16px: Safari iPad không tự phóng to khi bấm vào ô. Nút và ô cao hơn cho dễ bấm bằng tay. */
+  .input, .select, textarea.input { font-size: 16px; min-height: 40px; }
+  .input-sm { font-size: 16px; min-height: 36px; }
+  .btn { min-height: 40px; }
+  .btn-sm { min-height: 34px; }
+  .btn-icon { min-width: 40px; }
+  .nav a, .theme-btn { min-height: 44px; }
+  .seg button, .status-pick button, .method-pick button { min-height: 40px; }
+  .check input[type=checkbox], .table input[type=checkbox] { width: 20px; height: 20px; }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  /* iPad dọc: bảng gọn lại cho vừa chiều ngang, không phải kéo ngang. */
+  .table th, .table td { padding-left: 6px; padding-right: 6px; }
+  .table { font-size: 13.5px; }
+}
+@media (min-width: 761px) and (max-width: 860px) { .table th, .table td { padding-left: 4px; padding-right: 4px; } }
