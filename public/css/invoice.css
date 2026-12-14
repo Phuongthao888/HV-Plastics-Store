@@ -103,3 +103,5 @@
 /* Tiêu đề nhỏ hơn tên cửa hàng một cỡ (tên cửa hàng tự co theo độ dài nên tiêu đề co theo) */
 .inv-store-fit .inv-title { font-size: clamp(.85em, calc(100cqi / (var(--n) * .7) * .82), 1.05em); }
 .inv-contact { font-style: italic; text-align: center; }
+/* Ô tên: kéo sang trái bằng viền + đệm để chữ thẳng hàng với ĐVT bên dưới */
+.invoice textarea.inv-input.name { margin-left: -4px; width: calc(100% + 4px); }
