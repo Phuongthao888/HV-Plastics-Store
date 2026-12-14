@@ -585,7 +585,7 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
 .pos-flash svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .pos-flash-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pos-flash-qty { flex-shrink: 0; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, .5); font-weight: 600; }
-@media (max-width: 1100px) { .pos-flash { top: auto; bottom: calc(140px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px); } .pos-flash.show { transform: translate(-50%, 0); } }
+@media (max-width: 760px) { .pos-flash { padding: 6px 12px; font-size: 13.5px; } }
 @media (prefers-reduced-motion: reduce) { .pos-flash { transition: none; } }
 
 /* ---------- iPad / máy tính bảng cảm ứng ---------- */

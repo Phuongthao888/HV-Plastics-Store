@@ -352,6 +352,11 @@ function flashAdded(name, qty, isNew) {
   }
   const n = new Intl.NumberFormat('vi-VN').format(Number(qty) || 0);
   el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span class="pos-flash-text">Đã thêm <b>${esc(name)}</b></span><span class="pos-flash-qty">SL ${n}</span>`;
+  // Đặt ở phía trên vùng đang nhìn thấy, ngay dưới thanh tiêu đề: bàn phím điện thoại / iPad che mất phần đáy.
+  // Khi bàn phím mở, iPhone cuộn khung nhìn: visualViewport.offsetTop cho biết khung nhìn đang lệch bao nhiêu.
+  const bar = document.getElementById('topbar');
+  const barH = bar && getComputedStyle(bar).display !== 'none' ? bar.offsetHeight : 0;
+  el.style.top = `${Math.round((window.visualViewport?.offsetTop || 0) + barH + 10)}px`;
   el.classList.remove('show');
   void el.offsetWidth; // chạy lại hiệu ứng khi thêm liên tiếp
   el.classList.add('show');
