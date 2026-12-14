@@ -1,5 +1,5 @@
 // Màn hình bán hàng: tìm sản phẩm không dấu, nhập tay, sửa giá, chọn phương thức thanh toán, lưu & in hóa đơn.
-import { $, $$, esc, fmtMoney, fmtNum, parseNum, norm, toast, undoToast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
+import { $, $$, esc, fmtMoney, fmtNum, fmtDate, parseNum, norm, toast, undoToast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice, discountNote, wasHtml } from '../invoice.js';
@@ -47,6 +47,7 @@ function notifyRestored() {
   if (restoreNotified) return;
   restoreNotified = true;
   if (!draft.items.length) return;
+  if (draft.editing) { toast(`Đang sửa dở hóa đơn ${draft.editing.code}: bấm “Lưu thay đổi” hoặc “Hủy sửa”`); return; }
   const d = draft.savedAt ? new Date(draft.savedAt) : null;
   const p2 = (n) => String(n).padStart(2, '0');
   const when = d ? ` (lưu lúc ${p2(d.getHours())}:${p2(d.getMinutes())} ngày ${p2(d.getDate())}/${p2(d.getMonth() + 1)})` : '';
@@ -67,7 +68,8 @@ function defaultQrId() {
 function draftOrder() {
   const total = draft.items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
   const paid_amount = draft.status === 'unpaid' ? Math.min(Number(draft.prepaid) || 0, total) : 0;
-  const ed = draft.editing ? { code: draft.editing.code, created_at: draft.editing.created_at } : {};
+  // Sửa đơn: hóa đơn in ngày lập cũ, hoặc ngày sửa (để trống → hóa đơn hiện giờ hiện tại).
+  const ed = draft.editing ? { code: draft.editing.code, created_at: draft.editing.dateMode === 'now' ? null : draft.editing.created_at } : {};
   return { ...draft, ...ed, total, paid_amount, qr: store.qr.find((q) => q.id === draft.qr_id) || null };
 }
 
@@ -96,7 +98,7 @@ export function startEdit(order) {
     customer_phone: order.customer_phone || '',
     customer_address: order.customer_address || '',
     note: order.note || '',
-    editing: { id: order.id, code: order.code, created_at: order.created_at },
+    editing: { id: order.id, code: order.code, created_at: order.created_at, dateMode: 'keep' },
   };
   currentIdx = -1;
   saveDraft();
@@ -186,7 +188,12 @@ export function render(el) {
       <div class="pos-side">
         ${draft.editing ? `<div class="edit-banner" role="status">
           <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-          <span class="grow">Đang sửa hóa đơn <b class="mono">${esc(draft.editing.code)}</b> · mã đơn và ngày lập giữ nguyên</span>
+          <span class="grow">Đang sửa hóa đơn <b class="mono">${esc(draft.editing.code)}</b> · mã đơn giữ nguyên</span>
+          <div class="edit-date" role="group" aria-label="Ngày trên hóa đơn">
+            <span class="bold">Ngày trên hóa đơn:</span>
+            <label class="check"><input type="checkbox" data-date="keep"${draft.editing.dateMode !== 'now' ? ' checked' : ''}> Giữ ngày lập cũ (${esc(fmtDate(draft.editing.created_at))})</label>
+            <label class="check"><input type="checkbox" data-date="now"${draft.editing.dateMode === 'now' ? ' checked' : ''}> Lấy ngày sửa (bây giờ)</label>
+          </div>
         </div>` : ''}
         <div class="price-bar">
           <label class="switch" title="Tắt: đơn giá lấy theo giá niêm yết và bị khóa. Bật: sửa giá (giảm giá) cho khách này.">
@@ -236,6 +243,15 @@ export function render(el) {
     if (hasDraftContent() && !(await confirmReset())) return;
     resetDraft();
   };
+  // Ngày trên hóa đơn khi sửa: hai ô chọn, luôn đúng một ô được chọn.
+  $$('[data-date]', el).forEach((cb) => {
+    cb.onchange = () => {
+      draft.editing.dateMode = cb.dataset.date;
+      $$('[data-date]', el).forEach((x) => { x.checked = x.dataset.date === draft.editing.dateMode; });
+      saveDraft();
+      renderInvoiceBox();
+    };
+  });
   renderDraftState();
   notifyRestored();
   $('#btn-save', el).onclick = () => submit(false);
@@ -874,7 +890,7 @@ async function submit(print) {
       customer_id: draft.customer_id, customer_name: draft.customer_name, customer_phone: draft.customer_phone, customer_address: draft.customer_address, note: draft.note,
     };
     const editing = draft.editing;
-    const order = editing ? await api.put(`/api/orders/${editing.id}/edit`, payload) : await api.post('/api/orders', payload);
+    const order = editing ? await api.put(`/api/orders/${editing.id}/edit`, { ...payload, date_mode: editing.dateMode === 'now' ? 'now' : 'keep' }) : await api.post('/api/orders', payload);
     if (editing) leaveEdit();
     else { draft = emptyDraft(); currentIdx = -1; saveDraft(); }
     const reload = () => Promise.all([store.reloadProducts(), store.reloadCustomers()]).catch(() => {});

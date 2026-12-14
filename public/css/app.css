@@ -623,9 +623,12 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
 }
 
 /* ---------- Hóa đơn: danh sách + xem hóa đơn ---------- */
-.edit-banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px;
+.edit-banner { color-scheme: light; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px;
   background: #fef3c7; color: #78350f; border: 1px solid #fcd34d; font-size: .9rem; }
 .edit-banner svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.edit-date { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-top: 6px; border-top: 1px dashed #fcd34d; }
+.edit-date .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.edit-date input { width: 16px; height: 16px; accent-color: #b45309; cursor: pointer; }
 .ib-filters { flex-wrap: wrap; gap: 8px; }
 .ib-filters #ib-q { flex: 1 1 240px; min-width: 0; }
 .ib-filters input[type=date] { width: 140px; }

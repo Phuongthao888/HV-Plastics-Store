@@ -680,7 +680,8 @@ function createOrder(data, opts = {}) {
 }
 
 /**
- * Sửa toàn bộ đơn đã lưu (sản phẩm, khách, ghi chú, thanh toán); giữ nguyên mã đơn và ngày tạo.
+ * Sửa toàn bộ đơn đã lưu (sản phẩm, khách, ghi chú, thanh toán); giữ nguyên mã đơn.
+ * Ngày lập giữ nguyên, trừ khi data.date_mode = 'now' (lấy ngày sửa làm ngày lập / ngày in trên hóa đơn).
  * Trả về { order, snap } — snap dùng để hoàn tác (restoreEditedOrder).
  * Thanh toán: giữ các lần thu cũ nếu vẫn khớp; không khớp thì ghi lại theo trạng thái mới.
  */
@@ -734,9 +735,10 @@ function editOrder(id, data, opts = {}) {
     }
     const customerId = resolveCustomer(data);
     const str = (v) => (v ? String(v).trim() || null : null);
-    db.prepare(`UPDATE orders SET customer_name = ?, customer_phone = ?, customer_address = ?, note = ?, method = ?, status = ?, qr_id = ?,
+    const createdAt = data.date_mode === 'now' ? t : o.created_at;
+    db.prepare(`UPDATE orders SET created_at = ?, customer_name = ?, customer_phone = ?, customer_address = ?, note = ?, method = ?, status = ?, qr_id = ?,
         total = ?, customer_id = ?, paid_amount = ?, paid_at = ?, updated_at = ? WHERE id = ?`).run(
-      str(data.customer_name), str(data.customer_phone), str(data.customer_address), str(data.note), method, status, qrId,
+      createdAt, str(data.customer_name), str(data.customer_phone), str(data.customer_address), str(data.note), method, status, qrId,
       total, customerId, paid, status === 'paid' ? (o.status === 'paid' && o.paid_at ? o.paid_at : t) : null, t, o.id,
     );
     return { order: getOrder(o.id), snap };
