@@ -403,7 +403,11 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
   try {
-    if (pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+    // Kiểm tra sống: Render (healthCheckPath) và UptimeRobot gọi mỗi 5 phút để dịch vụ gói Free không ngủ.
+    if (pathname === '/healthz' || pathname === '/health') {
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+      return res.end(req.method === 'HEAD' ? undefined : 'ok');
+    }
     // Cài app iPhone: không cần đăng nhập (trình cài đặt của iPhone không gửi cookie).
     if (await ios.handle(req, res, pathname)) return;
     const user = auth.currentUser(req);
