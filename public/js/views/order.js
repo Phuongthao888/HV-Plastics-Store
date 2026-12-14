@@ -338,6 +338,27 @@ function suggestions(limit) {
   return out;
 }
 
+// Dòng báo nhỏ "Đã thêm … vào bill": không chặn thao tác (không bấm được, tự ẩn sau 1,8 giây).
+let flashTimer = 0;
+function flashAdded(name, qty, isNew) {
+  let el = document.getElementById('pos-flash');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'pos-flash';
+    el.className = 'pos-flash';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  const n = new Intl.NumberFormat('vi-VN').format(Number(qty) || 0);
+  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span class="pos-flash-text">Đã thêm <b>${esc(name)}</b></span><span class="pos-flash-qty">SL ${n}</span>`;
+  el.classList.remove('show');
+  void el.offsetWidth; // chạy lại hiệu ứng khi thêm liên tiếp
+  el.classList.add('show');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
 function addProduct(p, { qty = 1, price } = {}) {
   rememberProduct(p.id);
   const existing = draft.items.find((it) => it.product_id === p.id);
@@ -354,6 +375,7 @@ function addProduct(p, { qty = 1, price } = {}) {
   }
   saveDraft();
   renderInvoiceBox();
+  flashAdded(store.name(p), existing ? existing.qty : qty, !existing);
   if (price === undefined && store.price(p) === null) focusField(draft.items.findIndex((it) => it.product_id === p.id), 'price');
 }
 
@@ -362,6 +384,7 @@ function addManual({ name, unit = '', qty = 1, price = 0 }) {
   draft.items.push({ key: crypto.randomUUID?.() || String(Date.now() + Math.random()), product_id: null, name, unit, qty, price, stock: null, list_price: null });
   saveDraft();
   renderInvoiceBox();
+  flashAdded(name, qty, true);
 }
 
 // Sản phẩm tự nhập: trùng tên (không dấu, không phân biệt hoa thường) thì dùng sản phẩm có sẵn, chưa có thì tạo mới trong danh sách.

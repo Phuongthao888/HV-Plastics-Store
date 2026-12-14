@@ -574,3 +574,16 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
 /* Không theo dõi tồn kho: ẩn Nhập hàng, ngưỡng sắp hết hàng. */
 body.no-stock .stock-only { display: none !important; }
 form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
+
+/* Bán hàng: dòng báo "Đã thêm … vào bill". pointer-events: none để không chặn bấm / gõ bên dưới. */
+.pos-flash {
+  position: fixed; left: 50%; top: 16px; z-index: 900; transform: translate(-50%, -8px); opacity: 0; pointer-events: none;
+  display: flex; align-items: center; gap: 8px; max-width: min(92vw, 460px); padding: 8px 14px; border-radius: 999px;
+  background: #15803d; color: #fff; font-size: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); transition: opacity .18s, transform .18s;
+}
+.pos-flash.show { opacity: .96; transform: translate(-50%, 0); }
+.pos-flash svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.pos-flash-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-flash-qty { flex-shrink: 0; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, .5); font-weight: 600; }
+@media (max-width: 1100px) { .pos-flash { top: auto; bottom: calc(140px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px); } .pos-flash.show { transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .pos-flash { transition: none; } }
