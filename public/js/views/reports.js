@@ -50,7 +50,7 @@ export function render(el) {
       <div class="card"><div class="card-title">Sản phẩm bán chạy <span class="small muted" id="rp-p-n"></span></div><div id="rp-products"></div></div>
       <div class="card"><div class="card-title">Khách mua nhiều <span class="small muted" id="rp-c-n"></span></div><div id="rp-customers"></div></div>
     </div>
-    <div class="card"><div class="card-title">Theo phương thức thanh toán</div><div id="rp-methods"></div></div>`;
+    <div class="card"><div class="card-title">Theo phương thức thanh toán</div><div id="rp-methods" data-cardify></div></div>`;
   $('#rp-presets', el).onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { applyPreset(b.dataset.p); load(); } };
   $('#rp-from', el).onchange = (e) => { if (e.target.value) { state.from = e.target.value; state.preset = ''; load(); } };
   $('#rp-to', el).onchange = (e) => { if (e.target.value) { state.to = e.target.value; state.preset = ''; load(); } };

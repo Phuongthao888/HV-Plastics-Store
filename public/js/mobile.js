@@ -10,12 +10,45 @@ function setDrawer(open) {
   $('#menu-btn')?.setAttribute('aria-expanded', String(open));
 }
 
-/** Cập nhật tiêu đề thanh trên cùng theo màn hình đang mở và đóng menu. */
+// ---------- nút quay lại ----------
+// App iPhone không có nút Back của trình duyệt: đếm số màn đã mở trong lịch sử (lưu ở history.state)
+// để hiện nút ‹ khi còn màn trước đó.
+let depth = -1;
+function trackDepth() {
+  const st = history.state;
+  if (st && Number.isInteger(st.hvDepth)) depth = st.hvDepth;
+  else {
+    depth += 1;
+    history.replaceState({ ...(st || {}), hvDepth: depth }, '');
+  }
+  const back = $('#back-btn');
+  if (back) back.hidden = depth <= 0;
+}
+
+function initBack() {
+  $('#back-btn')?.addEventListener('click', () => {
+    // Đang mở hộp thoại hoặc menu: đóng trước, chưa rời màn hình.
+    const open = $$('.modal-backdrop');
+    if (open.length) { open[open.length - 1].querySelector('[data-x]')?.click(); return; }
+    if (document.body.classList.contains('drawer-open')) { setDrawer(false); return; }
+    if (depth > 0) history.back();
+  });
+}
+
+/** Cập nhật tiêu đề thanh trên cùng theo màn hình đang mở, nút quay lại, và đóng menu. */
 export function onRoute(name) {
   const a = $(`.nav a[data-route="${name}"]`);
   const title = $('#topbar-title');
   if (title) title.textContent = a?.textContent.trim() || '';
+  trackDepth();
   setDrawer(false);
+}
+
+// ---------- chặn thu phóng bằng hai ngón ----------
+// Safari trên iPhone bỏ qua user-scalable=no trong thẻ viewport nên chặn thêm cử chỉ phóng to.
+function initNoZoom() {
+  for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 }
 
 function initDrawer() {
@@ -78,7 +111,7 @@ function labelTable(table) {
 }
 
 function initTables(root) {
-  const scan = () => $$('.table-wrap > table.table', root).forEach(labelTable);
+  const scan = () => $$('.table-wrap > table.table, [data-cardify] > table.table', root).forEach(labelTable);
   let queued = false;
   new MutationObserver(() => {
     if (queued) return;
@@ -90,6 +123,8 @@ function initTables(root) {
 
 export function initMobile() {
   initDrawer();
+  initBack();
+  initNoZoom();
   initKeyboardDismiss();
   // Cả màn hình chính lẫn hộp thoại (hộp thoại gắn thẳng vào body).
   initTables(document.body);

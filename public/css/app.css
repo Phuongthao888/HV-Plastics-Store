@@ -545,3 +545,28 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   .pay-sum b { font-size: 14px; }
   .closing .pay-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- iPhone: tai thỏ / Dynamic Island / thanh vuốt (cả trong Safari lẫn app HV Plastics) ---------- */
+@media (max-width: 760px) {
+  /* Hộp thoại toàn màn hình: tiêu đề không nằm dưới Dynamic Island, cao đúng phần nhìn thấy (100dvh bỏ thanh công cụ Safari). */
+  .modal { max-height: 100vh; max-height: 100dvh; }
+  .modal-head { padding-top: calc(12px + env(safe-area-inset-top)); }
+  .modal-backdrop { overscroll-behavior: contain; }
+  /* Xoay ngang: tai thỏ nằm hai bên. */
+  .topbar { padding-left: calc(12px + env(safe-area-inset-left)); padding-right: calc(12px + env(safe-area-inset-right)); }
+  .main { padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+  .modal-body, .modal-head { padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); }
+  .sidebar { padding-left: calc(12px + env(safe-area-inset-left)); }
+}
+/* Điện thoại / máy tính bảng cảm ứng: không phóng to bằng hai ngón hay chạm đúp (dùng như app). */
+@media (pointer: coarse) {
+  html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+}
+@media (max-width: 760px) {
+  /* Thanh trên cùng: [‹ ☰] … tên màn hình ở giữa … [HV]. Ba cột để tên luôn nằm chính giữa. */
+  .topbar { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; }
+  .topbar-left { display: flex; align-items: center; gap: 2px; justify-self: start; }
+  .topbar-logo { justify-self: end; }
+  .topbar-btn[hidden] { display: none; }
+  #back-btn svg { width: 26px; height: 26px; }
+}

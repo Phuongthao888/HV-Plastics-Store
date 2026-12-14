@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#111214">
   <title>Đăng nhập · HV Plastics</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111214'/%3E%3Ctext x='16' y='21' font-family='Arial' font-weight='700' font-size='13' fill='white' text-anchor='middle'%3EHV%3C/text%3E%3C/svg%3E">
@@ -10,7 +10,7 @@
   <script>try { var m = localStorage.getItem('theme') || 'system', a = localStorage.getItem('accent') || 'graphite', r = document.documentElement;
       r.dataset.theme = m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; r.dataset.accent = a; } catch (e) {}</script>
   <style>
-    .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+    .login-wrap { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); box-sizing: border-box; }
     .login-card { width: 100%; max-width: 360px; }
     .login-brand { display: flex; gap: 10px; align-items: center; margin-bottom: 20px; }
     .login-error { color: var(--bad); background: var(--bad-bg); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
