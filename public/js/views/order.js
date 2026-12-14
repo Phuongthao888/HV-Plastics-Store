@@ -2,7 +2,7 @@
 import { $, $$, esc, fmtMoney, fmtNum, parseNum, norm, toast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
-import { renderInvoice, discountNote, oldPriceLine } from '../invoice.js';
+import { renderInvoice, discountNote } from '../invoice.js';
 import { printOrder } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
@@ -640,8 +640,6 @@ function renderInvoiceBox() {
         const i = tr.dataset.i;
         const disc = $(`tr[data-i="${i}"] [data-disc]`, box);
         if (disc) disc.innerHTML = discountNote(it);
-        const old = $('[data-old]', tr);
-        if (old) old.innerHTML = oldPriceLine(it);
       }
       refreshTotals();
       renderPriceHint();

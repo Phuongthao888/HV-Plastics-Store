@@ -16,8 +16,6 @@
 .inv-table .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .inv-table .c { text-align: center; white-space: nowrap; }
 .inv-table .inv-unit { font-size: .88em; }
-.inv-table .inv-old { font-size: .85em; color: #555; text-decoration: line-through; }
-.inv-table [data-old] .inv-old { display: block; padding-right: 4px; }
 .inv-table th { white-space: nowrap; }
 .invoice .inv-table th:first-child { white-space: normal; }
 .invoice tr[data-i]:not(.inv-name-row) td { vertical-align: bottom; }

@@ -23,10 +23,10 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
   const ncol = lines && !editable ? 4 : unitCol ? 4 : 3;
   const widths = editable ? [16, 31, 27, 26] : unitCol ? [19, 14, 33, 34] : [20, 40, 40];
   const colgroup = lines && !editable ? '' : `<colgroup>${widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>`;
-  // Đơn giá: được giảm thì giá bán ở trên (thẳng hàng thành tiền), giá niêm yết gạch ngang ở dưới.
+  // Đơn giá: được giảm thì chỉ ghi giá niêm yết gạch ngang; thành tiền đã tính theo giá giảm.
   const priceHtml = (it) => {
     const old = oldPrice(it);
-    return old !== null ? `${money(it.price)}<br><s class="inv-old">${money(old)}</s>` : money(it.price);
+    return old !== null ? `<s>${money(old)}</s>` : money(it.price);
   };
 
   const rows = items.length
@@ -35,7 +35,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
       if (!editable && lines) {
         const old = oldPrice(it);
         return `<tr class="inv-name-row"><td colspan="4"><b>${esc(it.name)}</b></td></tr>
-        <tr><td class="inv-indent" colspan="3">${fmtNum(it.qty)}${unitCol && it.unit ? ` ${esc(it.unit)}` : ''} × ${old !== null ? `<s class="inv-old">${money(old)}</s> ` : ''}${money(it.price)}</td><td class="r">${money(amount)}</td></tr>`;
+        <tr><td class="inv-indent" colspan="3">${fmtNum(it.qty)}${unitCol && it.unit ? ` ${esc(it.unit)}` : ''} × ${old !== null ? `<s>${money(old)}</s>` : money(it.price)}</td><td class="r">${money(amount)}</td></tr>`;
       }
       if (!editable) {
         return `<tr class="inv-name-row"><td colspan="${ncol}">${esc(it.name)}</td></tr>
@@ -52,7 +52,6 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
       const priceCell = priceEditable(it)
         ? `<input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá">`
         : `<span class="inv-locked" title="Bật “Chỉnh sửa giá thủ công” để đổi giá">${money(it.price)}</span>`;
-      const oldLine = `<div data-old>${oldPriceLine(it)}</div>`;
       // Tên: ô nhiều dòng tự giãn theo nội dung, tên dài xuống dòng thay vì bị cắt.
       return `<tr data-i="${i}" class="inv-name-row">
         <td colspan="4"><div class="inv-name-line"><textarea class="inv-input name" data-f="name" rows="1" aria-label="Tên sản phẩm">${esc(it.name)}</textarea>
@@ -61,7 +60,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
       <tr data-i="${i}" class="inv-num-row">
         <td class="inv-unit">${esc(it.unit || '')}</td>
         <td class="c"><div class="stepper"><button type="button" data-qstep="-1" aria-label="Giảm số lượng" tabindex="-1">−</button><input class="inv-input" data-f="qty" value="${esc(fmtNum(it.qty))}" inputmode="decimal" aria-label="Số lượng"><button type="button" data-qstep="1" aria-label="Tăng số lượng" tabindex="-1">+</button></div></td>
-        <td class="r">${oldLine}${priceCell}</td>
+        <td class="r">${priceCell}</td>
         <td class="r" data-amount>${money(amount)}</td>
       </tr>`;
     }).join('')
@@ -120,16 +119,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
 /** Dòng ghi chú dưới tên khi soạn đơn: giảm bao nhiêu so với giá niêm yết. */
 export function discountNote(it) {
   const old = oldPrice(it);
-  if (old !== null) return `<div class="inv-custom">Giảm giá ${money(old - (Number(it.price) || 0))}</div>`;
-  const lp = it.list_price;
-  if (lp !== null && lp !== undefined && lp !== '' && Number(it.price) > Number(lp)) return `<div class="inv-custom">Cao hơn giá niêm yết ${money(lp)}</div>`;
-  return '';
-}
-
-/** Giá niêm yết gạch ngang, đặt trên ô đơn giá khi được giảm. */
-export function oldPriceLine(it) {
-  const old = oldPrice(it);
-  return old !== null ? `<s class="inv-old">${money(old)}</s>` : '';
+  return old !== null ? `<div class="inv-custom">Giảm giá ${money(old - (Number(it.price) || 0))}</div>` : '';
 }
 
 function nowStr() {
