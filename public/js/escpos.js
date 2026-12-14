@@ -132,6 +132,37 @@ function pen(ctx, width, scale = 1) {
         y += lineH(size);
       });
     },
+    /** Hàng cột theo tỉ lệ bề ngang (fracs), canh lề theo aligns. Ô { v, old }: giá niêm yết gạch ngang ở dòng dưới. */
+    grid(cells, fracs, aligns, { bold = false, size = 1 } = {}) {
+      ctx.textBaseline = 'top';
+      const full = width - pad * 2;
+      const hasOld = cells.some((t) => t && typeof t === 'object' && t.old);
+      for (let line = 0; line < (hasOld ? 2 : 1); line++) {
+        let x = pad;
+        cells.forEach((t, j) => {
+          const w = full * fracs[j];
+          const obj = t && typeof t === 'object';
+          const str = line === 0 ? String(obj ? t.v : t ?? '') : obj && t.old ? String(t.old) : '';
+          if (str) {
+            const sz = line === 0 ? size : size * 0.85;
+            ctx.font = font(sz, line === 0 && bold);
+            const tw = Math.min(ctx.measureText(str).width, w);
+            const tx = aligns[j] === 'right' ? x + w - tw : aligns[j] === 'center' ? x + (w - tw) / 2 : x;
+            ctx.fillText(str, tx, y, w);
+            if (line === 1) strike(tx, tw, sz);
+          }
+          x += w;
+        });
+        y += lineH(line === 0 ? size : size * 0.85);
+      }
+    },
+    /** Đường chấm mảnh ngăn cách các sản phẩm. */
+    dash() {
+      y += Math.round(3 * k);
+      const t = Math.max(1, Math.round(1.5 * k));
+      for (let x = pad; x < width - pad; x += Math.round(10 * k)) ctx.fillRect(x, y, Math.round(5 * k), t);
+      y += Math.round(6 * k);
+    },
     rule() {
       y += Math.round(2 * k);
       ctx.fillRect(pad, y, width - pad * 2, Math.max(1, Math.round(2 * k)));
@@ -199,15 +230,19 @@ function drawReceipt(ctx, width, order, m, qrImg) {
       p.lr(old !== null ? [{ t: head }, { t: money(old), s: true }, { t: ' ' + money(it.price) }] : head + money(it.price), money(it.amount), { indent: 20 * p.k });
     }
   } else {
-    // Sản phẩm | ĐVT | SL | Đơn giá | T.Tiền (bề rộng theo khổ 576 điểm).
-    const W = showUnit ? [68, 56, 112, 124] : [64, 116, 128];
+    // Mỗi sản phẩm: tên một dòng riêng (chạy hết bề ngang), dưới là ĐVT | SL | Đơn giá | T.Tiền cột cố định.
+    const fr = showUnit ? [0.19, 0.14, 0.33, 0.34] : [0.2, 0.4, 0.4];
+    const al = showUnit ? ['left', 'center', 'right', 'right'] : ['center', 'right', 'right'];
     const price = (it) => { const old = oldPrice(it); return old !== null ? { v: money(it.price), old: money(old) } : money(it.price); };
-    p.cells('Sản phẩm', showUnit ? ['ĐVT', 'SL', 'Đơn giá', 'T.Tiền'] : ['SL', 'Đơn giá', 'T.Tiền'], W, { bold: true, size: 0.9 });
+    p.text('Sản phẩm', { bold: true, size: 0.9 });
+    p.grid(showUnit ? ['ĐVT', 'SL', 'Đơn giá', 'T.Tiền'] : ['SL', 'Đơn giá', 'T.Tiền'], fr, al, { bold: true, size: 0.9 });
     p.rule();
-    for (const it of m.items) {
+    m.items.forEach((it, i) => {
+      if (i) p.dash();
+      p.text(it.name);
       const rest = [fmtNum(it.qty), price(it), money(it.amount)];
-      p.cells(it.name, showUnit ? [it.unit || '', ...rest] : rest, W);
-    }
+      p.grid(showUnit ? [it.unit || '', ...rest] : rest, fr, al);
+    });
   }
   p.sep();
   if (show('inv_show_qty')) p.lr('Tổng số lượng:', fmtNum(m.totalQty));
@@ -318,32 +353,35 @@ function textBytes(order, settings) {
     if (order.customer_address) line('Dia chi: ' + order.customer_address);
   }
   sep();
-  if (settings.inv_layout !== 'lines' && W >= 40) {
-    // Bảng: tên | (ĐVT) | SL | Đơn giá | T.Tiền; tên dài thì in số ở dòng tên cuối.
-    // Giấy hẹp (< 48 ký tự) không đủ chỗ cột ĐVT: in ĐVT sau tên.
-    const uCol = show('inv_show_unit') && W >= 48;
-    const cu = uCol ? 6 : 0; const cq = 5; const cp = 10; const ca = 11; const cn = W - cu - cq - cp - ca;
-    const row = (n, u, q, pr, a) => {
-      // Tên xuống dòng theo từ, mỗi dòng tối đa cn - 1 ký tự.
+  if (settings.inv_layout !== 'lines') {
+    // Mỗi sản phẩm: tên (xuống dòng theo từ), dưới là ĐVT | SL | Đơn giá | T.Tiền cột cố định, kẻ ngăn giữa các sản phẩm.
+    const uCol = show('inv_show_unit');
+    const cu = uCol ? Math.round(W * 0.19) : 0; const cq = Math.round(W * 0.14);
+    const cp = Math.floor((W - cu - cq) / 2); const ca = W - cu - cq - cp;
+    const center = (t, w) => { t = stripAccents(t).slice(0, w); return t.padStart(Math.ceil((w + t.length) / 2)).padEnd(w); };
+    const nums = (u, q, pr, a) => line((cu ? stripAccents(u).slice(0, cu - 1).padEnd(cu) : '') + center(String(q), cq) + String(pr).padStart(cp) + String(a).padStart(ca));
+    const wrapName = (n) => {
       const parts = [];
       let cur = '';
       for (const w of stripAccents(n).split(/\s+/)) {
         for (let piece = w; piece;) {
           const next = cur ? cur + ' ' + piece : piece;
-          if (next.length <= cn - 1) { cur = next; piece = ''; } else if (cur) { parts.push(cur); cur = ''; } else { parts.push(piece.slice(0, cn - 1)); piece = piece.slice(cn - 1); }
+          if (next.length <= W) { cur = next; piece = ''; } else if (cur) { parts.push(cur); cur = ''; } else { parts.push(piece.slice(0, W)); piece = piece.slice(W); }
         }
       }
-      parts.push(cur);
-      const uc = cu ? (' ' + stripAccents(u).slice(0, cu - 1)).padEnd(cu) : '';
-      parts.forEach((t, i) => line(i === parts.length - 1 ? t.padEnd(cn) + uc + String(q).padStart(cq) + String(pr).padStart(cp) + String(a).padStart(ca) : t));
+      if (cur) parts.push(cur);
+      parts.forEach((t) => line(t));
     };
-    bold(true); row('San pham', 'DVT', 'SL', 'Don gia', 'T.Tien'); bold(false);
-    for (const it of m.items) {
-      row(uCol ? it.name : it.name + unit(it), it.unit || '', fmtNum(it.qty), money(it.price), money(it.amount));
+    bold(true); line('San pham'); nums('DVT', 'SL', 'Don gia', 'T.Tien'); bold(false);
+    line('-'.repeat(W));
+    m.items.forEach((it, i) => {
+      if (i) line('- '.repeat(W).slice(0, W).trimEnd());
+      wrapName(it.name);
+      nums(it.unit || '', fmtNum(it.qty), money(it.price), money(it.amount));
       // Chữ thường không gạch ngang được: ghi giá niêm yết dưới đơn giá.
       const old = oldPrice(it);
       if (old !== null) lr('', `(giam tu ${money(old)})`, W - ca);
-    }
+    });
   } else {
     for (const it of m.items) {
       const old = oldPrice(it);

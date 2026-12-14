@@ -18,7 +18,11 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
   const lines = settings.inv_layout === 'lines';
   // Cột ĐVT: luôn có khi soạn đơn; hóa đơn in thì theo cài đặt "Đơn vị tính".
   const unitCol = editable || show('inv_show_unit');
-  const cols = unitCol ? 5 : 4;
+  // Bố cục bảng: mỗi sản phẩm là dòng tên (chạy hết bề ngang) + dòng số ĐVT | SL | Đơn giá | T.Tiền
+  // có độ rộng cột cố định, nên tên dài không làm lệch cột.
+  const ncol = lines && !editable ? 4 : unitCol ? 4 : 3;
+  const widths = editable ? [16, 31, 27, 26] : unitCol ? [19, 14, 33, 34] : [20, 40, 40];
+  const colgroup = lines && !editable ? '' : `<colgroup>${widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>`;
   // Đơn giá: được giảm thì giá bán ở trên (thẳng hàng thành tiền), giá niêm yết gạch ngang ở dưới.
   const priceHtml = (it) => {
     const old = oldPrice(it);
@@ -34,9 +38,9 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
         <tr><td class="inv-indent" colspan="3">${fmtNum(it.qty)}${unitCol && it.unit ? ` ${esc(it.unit)}` : ''} × ${old !== null ? `<s class="inv-old">${money(old)}</s> ` : ''}${money(it.price)}</td><td class="r">${money(amount)}</td></tr>`;
       }
       if (!editable) {
-        return `<tr>
-          <td>${esc(it.name)}</td>
-          ${unitCol ? `<td class="c inv-unit">${esc(it.unit || '')}</td>` : ''}
+        return `<tr class="inv-name-row"><td colspan="${ncol}">${esc(it.name)}</td></tr>
+        <tr class="inv-num-row">
+          ${unitCol ? `<td class="inv-unit">${esc(it.unit || '')}</td>` : ''}
           <td class="c">${fmtNum(it.qty)}</td>
           <td class="r">${priceHtml(it)}</td>
           <td class="r">${money(amount)}</td>
@@ -49,21 +53,19 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
         ? `<input class="inv-input" data-f="price" value="${esc(money(it.price))}" inputmode="numeric" aria-label="Đơn giá">`
         : `<span class="inv-locked" title="Bật “Chỉnh sửa giá thủ công” để đổi giá">${money(it.price)}</span>`;
       const oldLine = `<div data-old>${oldPriceLine(it)}</div>`;
-      // Kiểu hóa đơn nhiệt: tên một dòng riêng, SL × đơn giá = thành tiền ở dòng dưới.
+      // Tên: ô nhiều dòng tự giãn theo nội dung, tên dài xuống dòng thay vì bị cắt.
       return `<tr data-i="${i}" class="inv-name-row">
-        <td colspan="5"><input class="inv-input name" data-f="name" value="${esc(it.name)}" aria-label="Tên sản phẩm">${warn}${custom}</td>
-        <td style="width:16px"><button class="inv-del" data-del title="Bỏ sản phẩm này">×</button></td>
+        <td colspan="4"><div class="inv-name-line"><textarea class="inv-input name" data-f="name" rows="1" aria-label="Tên sản phẩm">${esc(it.name)}</textarea>
+          <button type="button" class="inv-del" data-del title="Bỏ sản phẩm này">×</button></div>${warn}${custom}</td>
       </tr>
-      <tr data-i="${i}">
-        <td></td>
-        <td class="c inv-unit">${esc(it.unit || '')}</td>
+      <tr data-i="${i}" class="inv-num-row">
+        <td class="inv-unit">${esc(it.unit || '')}</td>
         <td class="c"><div class="stepper"><button type="button" data-qstep="-1" aria-label="Giảm số lượng" tabindex="-1">−</button><input class="inv-input" data-f="qty" value="${esc(fmtNum(it.qty))}" inputmode="decimal" aria-label="Số lượng"><button type="button" data-qstep="1" aria-label="Tăng số lượng" tabindex="-1">+</button></div></td>
-        <td class="r" style="width:76px">${oldLine}${priceCell}</td>
+        <td class="r">${oldLine}${priceCell}</td>
         <td class="r" data-amount>${money(amount)}</td>
-        <td></td>
       </tr>`;
     }).join('')
-    : `<tr><td colspan="${cols + (editable ? 1 : 0)}" class="inv-empty">Chưa có sản phẩm. Tìm và chọn sản phẩm ở bên trái.</td></tr>`;
+    : `<tr><td colspan="${ncol}" class="inv-empty">Chưa có sản phẩm. Tìm và chọn sản phẩm ở bên trái.</td></tr>`;
 
   const qr = order.method === 'transfer' ? order.qr : null;
   const paid = Number(order.paid_amount) || 0;
@@ -88,8 +90,9 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
     ${(editable || show('inv_show_customer')) && order.customer_phone ? `<div>SĐT: ${esc(order.customer_phone)}</div>` : ''}
     ${(editable || show('inv_show_customer')) && order.customer_address ? `<div>Địa chỉ: ${esc(order.customer_address)}</div>` : ''}
     <div class="inv-sep"></div>
-    <table class="inv-table">
-      ${!editable && lines ? '' : `<thead><tr><th>Sản phẩm</th>${unitCol ? '<th class="c">ĐVT</th>' : ''}<th class="c">SL</th><th class="r">Đơn giá</th><th class="r">T.Tiền</th>${editable ? '<th></th>' : ''}</tr></thead>`}
+    <table class="inv-table${lines && !editable ? '' : ' inv-grid'}">${colgroup}
+      ${!editable && lines ? '' : `<thead><tr class="inv-head-name"><th colspan="${ncol}">Sản phẩm</th></tr>
+        <tr>${unitCol ? '<th>ĐVT</th>' : ''}<th class="c">SL</th><th class="r">Đơn giá</th><th class="r">T.Tiền</th></tr></thead>`}
       <tbody>${rows}</tbody>
     </table>
     <div class="inv-sep"></div>

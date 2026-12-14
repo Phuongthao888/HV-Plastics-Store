@@ -414,7 +414,7 @@ async function addNewProduct({ name, unit, qty, price }) {
 }
 
 function focusField(i, f) {
-  setTimeout(() => { const inp = $(`#invoice-box tr[data-i="${i}"] input[data-f="${f}"]`, root); inp?.focus(); inp?.select(); }, 0);
+  setTimeout(() => { const inp = $(`#invoice-box tr[data-i="${i}"] [data-f="${f}"]`, root); inp?.focus(); inp?.select(); }, 0);
 }
 
 function bindManual() {
@@ -612,15 +612,26 @@ function renderInvoiceBox() {
   renderPriceHint();
   $('#pos-total', root).textContent = fmtMoney(order.total);
   $$('input[data-f="price"]', box).forEach(moneyInput);
+  // Ô tên nhiều dòng: giãn theo nội dung; Enter không xuống dòng.
+  const fit = (ta) => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  $$('textarea[data-f="name"]', box).forEach((ta) => {
+    fit(ta);
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ta.blur(); } });
+  });
   $$(`tr[data-i="${currentIdx}"]`, box).forEach((tr) => tr.classList.add('is-current'));
 
   box.oninput = (e) => {
-    const inp = e.target.closest('input[data-f]');
+    const inp = e.target.closest('[data-f]');
     if (!inp) return;
     const tr = inp.closest('tr');
     const it = draft.items[Number(tr.dataset.i)];
     if (!it) return;
-    if (inp.dataset.f === 'name') it.name = inp.value;
+    if (inp.dataset.f === 'name') {
+      if (/\n/.test(inp.value)) inp.value = inp.value.replace(/\s*\n\s*/g, ' ');
+      it.name = inp.value;
+      inp.style.height = 'auto';
+      inp.style.height = inp.scrollHeight + 'px';
+    }
     else {
       const n = parseNum(inp.value);
       it[inp.dataset.f] = Number.isNaN(n) ? 0 : n;
