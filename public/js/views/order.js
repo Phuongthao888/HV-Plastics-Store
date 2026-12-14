@@ -17,7 +17,7 @@ let results = [];
 let currentIdx = -1; // món đang chọn trong hóa đơn (vừa thêm / đang sửa): phím + / − đổi số lượng món này
 
 function emptyDraft() {
-  return { items: [], manualPrice: false, prepaid: 0, method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
+  return { items: [], manualPrice: true, prepaid: 0, method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (d && Array.isArray(d.items)) return { ...emptyDraft(), ...d }; } catch { /* bỏ qua */ }
