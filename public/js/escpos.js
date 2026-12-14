@@ -234,7 +234,7 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   p.sep();
   if (show('inv_show_qty')) p.lr('Tổng số lượng:', fmtNum(m.totalQty));
   if (m.discount > 0) {
-    p.lr('Tổng giá niêm yết:', money(m.total + m.discount) + ' đ');
+    p.lr('Tổng giá gốc:', money(m.total + m.discount) + ' đ');
     p.lr('Giảm giá:', '-' + money(m.discount) + ' đ');
   }
   p.lr('TỔNG CỘNG', money(m.total) + ' đ', { size: 1.35, bold: true });
@@ -383,7 +383,7 @@ function textBytes(order, settings) {
   sep();
   if (show('inv_show_qty')) lr('Tong so luong:', fmtNum(m.totalQty));
   if (m.discount > 0) {
-    lr('Tong gia niem yet:', money(m.total + m.discount) + ' d');
+    lr('Tong gia goc:', money(m.total + m.discount) + ' d');
     lr('Giam gia:', '-' + money(m.discount) + ' d');
   }
   bold(true); lr('TONG CONG:', money(m.total) + ' d'); bold(false);
