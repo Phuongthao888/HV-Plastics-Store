@@ -11,6 +11,7 @@ const { makeZip } = require('./zip');
 const ios = require('./ios');
 const auth = require('./auth');
 const sheets = require('./sheets');
+const productSheet = require('./product-sheet');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -141,6 +142,12 @@ route('POST', '/api/products/delete', ({ body }) => { db.deleteProducts(Array.is
 route('POST', '/api/products/:id/stock', ({ params, body }) => db.adjustStock(params.id, body));
 route('GET', '/api/products/:id/moves', ({ params }) => db.stockMoves(params.id));
 route('POST', '/api/products/import', ({ body }) => db.importProducts(body));
+
+// Google Sheet sản phẩm: chủ cửa hàng nhập / sửa sản phẩm trên Sheet rồi bấm "Cập nhật từ Sheet".
+route('GET', '/api/product-sheet', () => productSheet.info());
+route('PUT', '/api/product-sheet', async ({ body }) => productSheet.connect(body.url));
+route('POST', '/api/product-sheet/push', async () => productSheet.push());
+route('POST', '/api/product-sheet/pull', async () => productSheet.pull());
 
 route('GET', '/api/columns', () => db.getColumns());
 route('POST', '/api/columns', ({ body }) => { const col = db.addColumn(body.label, body.type, body.role); return db.getColumns().find((c) => c.col === col); });

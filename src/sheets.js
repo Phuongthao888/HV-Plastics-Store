@@ -77,7 +77,12 @@ async function getToken() {
 }
 
 async function gapi(method, path, body) {
-  const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}${path}`, {
+  return callSheet(SHEET_ID, method, path, body);
+}
+
+/** Gọi Google Sheets API cho bảng tính spreadsheetId (cần chia sẻ cho email service account quyền Người chỉnh sửa). */
+async function callSheet(spreadsheetId, method, path, body) {
+  const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}${path}`, {
     method,
     headers: { Authorization: `Bearer ${await getToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -305,4 +310,9 @@ function status() {
   };
 }
 
-module.exports = { restore, start, schedule, flush, status, enabled: state.enabled };
+/** Email service account (để người dùng chia sẻ Sheet cho nó); null nếu máy chủ chưa cấu hình. */
+function serviceEmail() {
+  try { return loadCredentials().email; } catch { return null; }
+}
+
+module.exports = { restore, start, schedule, flush, status, enabled: state.enabled, callSheet, serviceEmail };
