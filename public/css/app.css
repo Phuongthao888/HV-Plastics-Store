@@ -643,6 +643,12 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
 .edit-date { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-top: 6px; border-top: 1px dashed #fcd34d; }
 .edit-date .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .edit-date input { width: 16px; height: 16px; accent-color: #b45309; cursor: pointer; }
+.sheet-tools { display: contents; }
+.sheet-tools a.btn { text-decoration: none; }
+.sheet-steps { padding-left: 20px; margin: 0 0 14px; display: grid; gap: 10px; }
+.sheet-email { margin-top: 6px; gap: 8px; }
+.sheet-email code { padding: 6px 8px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; word-break: break-all; }
+.sheet-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .ib-filters { flex-wrap: wrap; gap: 8px; }
 .ib-filters #ib-q { flex: 1 1 240px; min-width: 0; }
 .ib-filters input[type=date] { width: 140px; }

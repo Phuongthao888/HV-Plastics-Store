@@ -8,6 +8,98 @@ const PAGE = 100;
 let root = null;
 let state = { q: '', stockFilter: 'all', category: '', sort: null, dir: 1, limit: PAGE, selected: new Set() };
 
+// ---------- Google Sheet sản phẩm ----------
+const SHEET_ICON = '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M12 11v8"/></svg>';
+let sheetInfo = null;
+
+/** Nút cạnh "Thêm sản phẩm": mở Google Sheet sản phẩm, cập nhật từ Sheet, cài đặt kết nối. */
+async function renderSheetTools() {
+  const box = $('#sheet-tools', root);
+  if (!box) return;
+  try { sheetInfo = await api.get('/api/product-sheet'); } catch { sheetInfo = { url: null, email: null }; }
+  if (!box.isConnected) return;
+  box.innerHTML = sheetInfo.url
+    ? `<a class="btn" href="${esc(sheetInfo.url)}" target="_blank" rel="noopener" title="Mở Google Sheet sản phẩm (tab mới)">${SHEET_ICON}Google Sheet</a>
+       <button class="btn" type="button" data-sheet="pull" title="Đọc Sheet và đưa sản phẩm mới / đã sửa vào app"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Cập nhật từ Sheet</button>
+       <button class="btn btn-icon" type="button" data-sheet="setup" title="Cài đặt Google Sheet sản phẩm" aria-label="Cài đặt Google Sheet sản phẩm"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>`
+    : `<button class="btn" type="button" data-sheet="setup" title="Nhập / sửa sản phẩm bằng Google Sheet">${SHEET_ICON}Google Sheet</button>`;
+  box.onclick = (e) => {
+    const act = e.target.closest('[data-sheet]')?.dataset.sheet;
+    if (act === 'pull') pullSheet(e.target.closest('button'));
+    if (act === 'setup') openSheetSetup();
+  };
+}
+
+async function pullSheet(btn) {
+  btn.disabled = true;
+  const label = btn.innerHTML;
+  btn.innerHTML = 'Đang đọc Sheet…';
+  try {
+    const r = await api.post('/api/product-sheet/pull', {});
+    await store.reloadProducts();
+    render(root);
+    const parts = [r.inserted && `thêm ${r.inserted}`, r.updated && `sửa ${r.updated}`].filter(Boolean);
+    toast(parts.length ? `Đã cập nhật từ Sheet: ${parts.join(', ')} sản phẩm` : 'Sheet không có thay đổi mới');
+    const notes = [...(r.problems || [])];
+    if (r.ignored?.length) notes.push(`Cột không có trong app nên bỏ qua: ${r.ignored.join(', ')}`);
+    if (r.pushError) notes.push(`Chưa ghi lại được Sheet: ${r.pushError}`);
+    if (notes.length) modal({ title: 'Một số dòng trên Sheet cần xem lại', body: `<ul class="sheet-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`, actions: [{ label: 'Đã hiểu', cls: 'btn-primary' }] });
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    if (btn.isConnected) { btn.disabled = false; btn.innerHTML = label; }
+  }
+}
+
+function openSheetSetup() {
+  const info = sheetInfo || {};
+  const body = document.createElement('div');
+  body.className = 'sheet-setup';
+  body.innerHTML = info.email ? `
+    <p class="small muted" style="margin-top:0">Nhập và sửa sản phẩm trên Google Sheet, rồi bấm <b>Cập nhật từ Sheet</b> để đưa vào app.
+      Sản phẩm hiện có được ghi sẵn lên Sheet; thêm sản phẩm mới ở dòng trống cuối bảng.</p>
+    <ol class="sheet-steps">
+      <li>Tạo một Google Sheet trống: <a href="https://sheets.new" target="_blank" rel="noopener">mở sheets.new</a> (đặt tên tùy ý, vd “Danh mục sản phẩm”).</li>
+      <li>Bấm <b>Chia sẻ</b> trên Sheet, thêm email dưới đây với quyền <b>Người chỉnh sửa</b>:
+        <div class="row sheet-email"><code class="grow">${esc(info.email)}</code><button class="btn btn-sm" type="button" data-copy>Sao chép</button></div></li>
+      <li>Dán link Sheet vào ô dưới rồi bấm <b>Kết nối</b>: app ghi toàn bộ sản phẩm hiện có lên Sheet.</li>
+    </ol>
+    <label class="field"><span>Link Google Sheet sản phẩm</span>
+      <input class="input" name="url" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(info.url || '')}" autocomplete="off" spellcheck="false"></label>`
+    : '<p>Máy chủ chưa cấu hình Google service account (biến môi trường GOOGLE_SERVICE_ACCOUNT_JSON) nên chưa dùng được Google Sheet.</p>';
+  $('[data-copy]', body)?.addEventListener('click', async (e) => {
+    try { await navigator.clipboard.writeText(info.email); e.target.textContent = 'Đã chép'; } catch { toast('Không sao chép được, hãy chọn và chép email thủ công', 'error'); }
+  });
+  const save = async (url) => {
+    const r = await api.put('/api/product-sheet', { url });
+    sheetInfo = { ...sheetInfo, url: r.url };
+    renderSheetTools();
+    return r;
+  };
+  const actions = !info.email ? [{ label: 'Đóng' }] : [
+    ...(info.url ? [
+      { label: 'Bỏ kết nối', cls: 'btn-ghost', onClick: async () => { await save(''); toast('Đã bỏ kết nối Google Sheet (Sheet vẫn còn trên Google Drive)'); } },
+      { label: 'Ghi lại danh sách lên Sheet', onClick: async () => {
+        const ok = await confirmBox('Ghi đè tab “Sản phẩm” trên Sheet bằng danh sách hiện có trong app?', {
+          title: 'Ghi lại danh sách lên Sheet', okLabel: 'Ghi đè Sheet', danger: true,
+          note: 'Những dòng đã điền trên Sheet mà chưa bấm “Cập nhật từ Sheet” sẽ bị mất. Nên bấm “Cập nhật từ Sheet” trước.',
+        });
+        if (!ok) return false;
+        const r = await api.post('/api/product-sheet/push', {});
+        toast(`Đã ghi ${r.count} sản phẩm lên Sheet`);
+      } },
+    ] : []),
+    { label: 'Kết nối', cls: 'btn-primary', onClick: async (close, back) => {
+      const url = $('[name=url]', back).value.trim();
+      if (!url) { toast('Hãy dán link Google Sheet', 'error'); return false; }
+      const r = await save(url);
+      toast(r.kept ? 'Đã kết nối. Sheet đã có dữ liệu nên giữ nguyên, không ghi đè' : `Đã kết nối và ghi ${r.count} sản phẩm lên Sheet`);
+      window.open(r.url, '_blank', 'noopener');
+    } },
+  ];
+  modal({ title: 'Google Sheet sản phẩm', body, actions });
+}
+
 export function render(el) {
   root = el;
   state.selected = new Set([...state.selected].filter((id) => store.products.some((p) => p.id === id)));
@@ -19,6 +111,7 @@ export function render(el) {
         <button class="btn" id="btn-export"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Xuất Excel</button>
         <button class="btn owner-only" id="btn-cols"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 3h18v18H3z"/></svg>Quản lý cột</button>
         <button class="btn btn-primary owner-only" id="btn-add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Thêm sản phẩm</button>
+        <span class="sheet-tools owner-only" id="sheet-tools"></span>
       </div>
     </div>
     <div class="card" style="margin-bottom:12px">
@@ -38,6 +131,7 @@ export function render(el) {
   $('#btn-export', el).onclick = exportExcel;
   $('#btn-cols', el).onclick = openColumns;
   $('#btn-add', el).onclick = () => openForm(null);
+  if (store.isOwner) renderSheetTools();
   $('#prod-q', el).oninput = debounce((e) => { state.q = e.target.value; state.limit = PAGE; renderTable(); }, 150);
   $('#prod-stock', el).onclick = (e) => {
     const b = e.target.closest('[data-v]');
