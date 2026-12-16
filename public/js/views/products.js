@@ -6,7 +6,7 @@ import { openImport } from './importer.js';
 
 const PAGE = 100;
 let root = null;
-let state = { q: '', stockFilter: 'all', category: '', sort: null, dir: 1, limit: PAGE, selected: new Set() };
+let state = { q: '', stockFilter: 'all', category: '', sort: null, dir: 1, limit: PAGE, selected: new Set(), dupOnly: false };
 
 // ---------- Google Sheet sản phẩm ----------
 const SHEET_ICON = '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M12 11v8"/></svg>';
@@ -43,12 +43,119 @@ async function pullSheet(btn) {
     const notes = [...(r.problems || [])];
     if (r.ignored?.length) notes.push(`Cột không có trong app nên bỏ qua: ${r.ignored.join(', ')}`);
     if (r.pushError) notes.push(`Chưa ghi lại được Sheet: ${r.pushError}`);
+    if (r.removed?.length) await confirmSheetRemoved(r.removed);
     if (notes.length) modal({ title: 'Một số dòng trên Sheet cần xem lại', body: `<ul class="sheet-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`, actions: [{ label: 'Đã hiểu', cls: 'btn-primary' }] });
   } catch (e) {
     toast(e.message, 'error');
   } finally {
     if (btn.isConnected) { btn.disabled = false; btn.innerHTML = label; }
   }
+}
+
+/** Dòng sản phẩm bị xóa trên Sheet: hỏi xóa luôn trong app, hay giữ lại (ghi lại dòng lên Sheet). */
+async function confirmSheetRemoved(list) {
+  const ok = await confirmBox(`Trên Google Sheet đã xóa ${list.length} sản phẩm. Xóa ${list.length === 1 ? 'sản phẩm này' : 'các sản phẩm này'} khỏi app?`, {
+    title: 'Sản phẩm đã bị xóa trên Sheet',
+    okLabel: `Xóa ${list.length} sản phẩm khỏi app`,
+    cancelLabel: 'Giữ lại (thêm lại vào Sheet)',
+    danger: true,
+    details: list.map((p) => p.name || `#${p.id}`),
+    note: 'Đơn hàng và hóa đơn cũ có các sản phẩm này vẫn giữ nguyên tên, giá.',
+  });
+  try {
+    const r = await api.post('/api/product-sheet/removed', ok ? { remove: list.map((p) => p.id) } : { keep: list.map((p) => p.id) });
+    if (ok) { store.removeProducts(list.map((p) => p.id)); renderTable(); toast(`Đã xóa ${r.deleted} sản phẩm khỏi app`); }
+    else toast(`Đã giữ lại ${r.kept} sản phẩm và thêm lại vào Sheet`);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ---------- sản phẩm trùng tên ----------
+// Đồ nhựa dùng một lần thường chỉ khác định lượng (100ml, 1kg…) nên tên phải khác nhau; trùng hẳn tên
+// (không phân biệt dấu, hoa thường, khoảng trắng) thì nghi là nhập trùng.
+const dupKey = (p) => norm(store.name(p)).replace(/\s+/g, '');
+function dupOk() {
+  try { return new Set(JSON.parse(store.settings.dup_ok || '[]')); } catch { return new Set(); }
+}
+const groupSig = (key, list) => `${key}|${list.map((p) => p.id).sort((a, b) => a - b).join(',')}`;
+
+/** Các nhóm sản phẩm trùng tên chưa được xác nhận "khác nhau": Map(key → [sản phẩm]). */
+function dupGroups() {
+  if (!store.isOwner) return new Map();
+  const by = new Map();
+  for (const p of store.products) {
+    const k = dupKey(p);
+    if (!k) continue;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(p);
+  }
+  const ok = dupOk();
+  return new Map([...by].filter(([k, list]) => list.length > 1 && !ok.has(groupSig(k, list))));
+}
+
+async function openDupGroup(key) {
+  const list = dupGroups().get(key);
+  if (!list) return;
+  let usage = {};
+  try { usage = (await api.post('/api/products/usage', { ids: list.map((p) => p.id) })).products; } catch { /* bỏ qua */ }
+  const show = store.columns.filter((c) => ['sku', 'name', 'unit', 'price', 'category'].includes(c.role) || (c.role === 'stock' && store.trackStock));
+  const val = (p, c) => {
+    const v = p[c.col];
+    if (v === null || v === undefined || v === '') return '<span class="muted">—</span>';
+    if (c.role === 'price') return esc(fmtMoney(v));
+    return esc(c.type === 'REAL' ? fmtNum(v) : v);
+  };
+  // Mặc định giữ sản phẩm bán nhiều nhất (cùng số thì sản phẩm tạo trước).
+  const keep0 = [...list].sort((a, b) => (usage[b.id]?.orders || 0) - (usage[a.id]?.orders || 0) || a.id - b.id)[0].id;
+  const body = document.createElement('div');
+  body.innerHTML = `<p class="small muted" style="margin-top:0">${list.length} sản phẩm cùng tên. Nếu là <b>một sản phẩm nhập trùng</b>: chọn sản phẩm <b>giữ lại</b>, các sản phẩm được đánh dấu “Bỏ” sẽ bị xóa và đơn hàng cũ của chúng chuyển sang sản phẩm giữ lại.
+      Nếu là <b>các sản phẩm khác nhau</b> (khác ĐVT, định lượng…) thì bấm “Sản phẩm khác nhau”.</p>
+    <div class="table-wrap"><table class="table dup-table"><thead><tr><th>Giữ lại</th><th>Bỏ</th>${show.map((c) => `<th class="${c.type === 'REAL' ? 'num' : ''}">${esc(c.label)}</th>`).join('')}<th>Đã bán</th></tr></thead>
+    <tbody>${list.map((p) => `<tr data-id="${p.id}">
+      <td><input type="radio" name="keep" value="${p.id}"${p.id === keep0 ? ' checked' : ''} aria-label="Giữ lại"></td>
+      <td><input type="checkbox" data-drop value="${p.id}"${p.id === keep0 ? ' disabled' : ' checked'} aria-label="Bỏ"></td>
+      ${show.map((c) => `<td class="${c.type === 'REAL' ? 'num' : ''}">${val(p, c)}</td>`).join('')}
+      <td class="nowrap small">${usage[p.id] ? `${usage[p.id].orders} đơn · SL ${fmtNum(usage[p.id].qty)}` : '<span class="muted">Chưa bán</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+  const sync = () => {
+    const keep = Number($('input[name=keep]:checked', body).value);
+    $$('[data-drop]', body).forEach((cb) => {
+      const self = Number(cb.value) === keep;
+      if (self) cb.checked = false;
+      else if (cb.disabled) cb.checked = true;
+      cb.disabled = self;
+      cb.closest('tr').classList.toggle('is-keep', self);
+      cb.closest('tr').classList.toggle('is-drop', !self && cb.checked);
+    });
+    const n = $$('[data-drop]:checked', body).length;
+    const btn = $('[data-merge]', dlg.el);
+    if (btn) { btn.textContent = `Trùng: giữ 1, bỏ ${n} sản phẩm`; btn.disabled = !n; }
+  };
+  body.onchange = sync;
+  const dlg = modal({
+    title: `Sản phẩm trùng tên: ${store.name(list[0])}`,
+    body,
+    wide: true,
+    actions: [
+      { label: 'Sản phẩm khác nhau', onClick: async () => {
+        const ok = dupOk();
+        ok.add(groupSig(key, list));
+        store.settings = await api.put('/api/settings', { dup_ok: JSON.stringify([...ok]) });
+        renderTable();
+        toast('Đã đánh dấu là các sản phẩm khác nhau');
+      } },
+      { label: 'Trùng: giữ 1, bỏ còn lại', cls: 'btn-danger', onClick: async (close, back) => {
+        const keep = Number($('input[name=keep]:checked', back).value);
+        const remove = $$('[data-drop]:checked', back).map((cb) => Number(cb.value));
+        if (!remove.length) { toast('Chưa chọn sản phẩm nào để bỏ', 'error'); return false; }
+        await api.post('/api/products/merge', { keep, remove });
+        await store.reloadProducts();
+        state.selected.clear();
+        renderTable();
+        toast(`Đã gộp: giữ “${store.name(store.products.find((p) => p.id === keep) || list[0])}”, bỏ ${remove.length} sản phẩm trùng`);
+      } },
+    ],
+  });
+  $$('.modal-foot button', dlg.el).pop().dataset.merge = '1';
+  sync();
 }
 
 function openSheetSetup() {
@@ -124,6 +231,7 @@ export function render(el) {
         <button class="btn btn-danger hidden owner-only" id="btn-bulk-del"></button>
       </div>
     </div>
+    <div class="dup-bar hidden owner-only" id="dup-bar" role="status"></div>
     <div class="table-wrap" style="max-height:calc(100vh - 230px)"><table class="table" id="prod-table"></table></div>
     <div class="row" style="justify-content:center;margin-top:12px"><button class="btn hidden" id="btn-more">Xem thêm</button></div>`;
 
@@ -148,6 +256,10 @@ export function render(el) {
 
 function filtered() {
   let list = store.products;
+  if (state.dupOnly) {
+    const ids = new Set([...dupGroups().values()].flat().map((p) => p.id));
+    list = list.filter((p) => ids.has(p.id)).sort((a, b) => dupKey(a).localeCompare(dupKey(b)) || a.id - b.id);
+  }
   if (state.q.trim()) {
     const words = norm(state.q).split(' ');
     list = list.filter((p) => { const idx = store.searchIndex.get(p.id); return idx && words.every((w) => idx.all.includes(w)); });
@@ -200,6 +312,18 @@ function renderTable() {
     catSel.classList.remove('hidden');
   } else catSel.classList.add('hidden');
 
+  const groups = dupGroups();
+  const dupOf = new Map();
+  for (const [k, l] of groups) for (const p of l) dupOf.set(p.id, { key: k, n: l.length });
+  const bar = $('#dup-bar', root);
+  if (!groups.size && state.dupOnly) state.dupOnly = false;
+  bar.classList.toggle('hidden', !groups.size);
+  bar.innerHTML = groups.size ? `<svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+    <span class="grow">Có <b>${groups.size}</b> nhóm sản phẩm trùng tên (${dupOf.size} sản phẩm, tô vàng). Bấm “Trùng tên” ở từng dòng để chọn sản phẩm giữ lại hoặc xác nhận là sản phẩm khác nhau.</span>
+    <button class="btn btn-sm" type="button" data-dup-only>${state.dupOnly ? 'Xem tất cả' : 'Chỉ xem sản phẩm trùng'}</button>` : '';
+  bar.onclick = (e) => { if (e.target.closest('[data-dup-only]')) { state.dupOnly = !state.dupOnly; state.limit = PAGE; renderTable(); } };
+  const nameCol = store.col('name');
+
   const table = $('#prod-table', root);
   if (!store.products.length) {
     table.innerHTML = `<tbody><tr><td class="empty">Chưa có sản phẩm nào.<br><br>
@@ -213,7 +337,7 @@ function renderTable() {
       <th style="width:32px"><input type="checkbox" data-all ${allChecked ? 'checked' : ''} aria-label="Chọn tất cả"></th>
       ${cols.map((c) => `<th class="sortable${c.type === 'REAL' ? ' num' : ''}" data-sort="${c.col}">${esc(c.label)}${c.role ? ` <span class="badge" title="${ROLE_LABELS[c.role]}">${ROLE_LABELS[c.role].split(' ')[0]}</span>` : ''}${state.sort === c.col ? (state.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}
       <th></th></tr></thead>
-    <tbody>${shown.map((p) => `<tr data-id="${p.id}">
+    <tbody>${shown.map((p) => `<tr data-id="${p.id}"${dupOf.has(p.id) ? ' class="dup-row"' : ''}>
       <td><input type="checkbox" data-sel ${state.selected.has(p.id) ? 'checked' : ''}></td>
       ${cols.map((c) => {
         const v = p[c.col];
@@ -224,7 +348,8 @@ function renderTable() {
           return `<td class="num"><button class="btn btn-sm btn-ghost" data-stock title="${store.isOwner ? 'Điều chỉnh tồn kho' : 'Lịch sử tồn kho'}">${badge} <b>${fmtNum(s)}</b></button></td>`;
         }
         const text = c.type === 'REAL' ? (c.col === priceCol ? (v === null || v === undefined ? '' : fmtMoney(v)) : fmtNum(v)) : esc(v ?? '');
-        return `<td class="${c.type === 'REAL' ? 'num' : ''}"><span class="${store.isOwner ? 'cell-edit' : ''}" data-col="${c.col}"${store.isOwner ? ' title="Bấm để sửa"' : ''}>${text || '<span class="muted">—</span>'}</span></td>`;
+        const dup = c.col === nameCol && dupOf.get(p.id);
+        return `<td class="${c.type === 'REAL' ? 'num' : ''}"><span class="${store.isOwner ? 'cell-edit' : ''}" data-col="${c.col}"${store.isOwner ? ' title="Bấm để sửa"' : ''}>${text || '<span class="muted">—</span>'}</span>${dup ? ` <button type="button" class="badge badge-warn dup-badge" data-dup="${esc(dup.key)}" title="Có ${dup.n} sản phẩm cùng tên: bấm để xử lý">Trùng tên (${dup.n})</button>` : ''}</td>`;
       }).join('')}
       <td class="actions">
         <button class="btn btn-sm btn-ghost btn-icon owner-only" data-edit title="Sửa"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></button>
@@ -247,6 +372,8 @@ function renderTable() {
     if (!tr) return;
     const p = store.products.find((x) => x.id === Number(tr.dataset.id));
     if (!p) return;
+    const dupBtn = e.target.closest('[data-dup]');
+    if (dupBtn) return openDupGroup(dupBtn.dataset.dup);
     if (e.target.closest('[data-stock]')) return openStock(p);
     if (e.target.closest('[data-edit]')) return openForm(p);
     if (e.target.closest('[data-del]')) {

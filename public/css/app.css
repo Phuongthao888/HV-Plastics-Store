@@ -644,6 +644,15 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
 .edit-date .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .edit-date input { width: 16px; height: 16px; accent-color: #b45309; cursor: pointer; }
 .sheet-tools { display: contents; }
+.dup-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px;
+  background: var(--warn-bg); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.dup-bar svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.table tr.dup-row td { background: color-mix(in srgb, var(--warn-bg) 85%, transparent); }
+.table tr.dup-row td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.dup-badge { border: 0; cursor: pointer; margin-left: 6px; vertical-align: 1px; }
+.dup-table tr.is-keep td { background: color-mix(in srgb, var(--ok, #16a34a) 14%, transparent); }
+.dup-table tr.is-drop td { opacity: .6; text-decoration: line-through; }
+.dup-table tr.is-drop td:nth-child(-n+2) { text-decoration: none; opacity: 1; }
 .sheet-tools a.btn { text-decoration: none; }
 .sheet-steps { padding-left: 20px; margin: 0 0 14px; display: grid; gap: 10px; }
 .sheet-email { margin-top: 6px; gap: 8px; }
