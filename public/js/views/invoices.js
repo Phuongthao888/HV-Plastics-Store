@@ -1,6 +1,7 @@
 // Hóa đơn: xem lại các đơn đã lưu dưới dạng hóa đơn và in lại.
 // Máy tính / iPad: danh sách bên trái, hóa đơn bên phải. Điện thoại: bấm một đơn để mở hóa đơn toàn màn hình.
-import { $, $$, esc, fmtMoney, fmtDate, toast, modal, debounce, METHODS, statusBadge, methodBadge } from '../utils.js';
+import { $, $$, esc, fmtMoney, fmtDate, toast, modal, debounce, confirmBox, undoToast, METHODS, statusBadge, methodBadge } from '../utils.js';
+import { store } from '../store.js';
 import { api } from '../api.js';
 import { renderInvoice } from '../invoice.js';
 import { printOrder, copiesHtml, readCopies, copyOrderImage, COPY_ICON } from '../printer.js';
@@ -11,6 +12,7 @@ const LIMIT = 300;
 const PRINT_ICON = '<svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>';
 const state = { method: '', status: '', q: '', from: '', to: '', selected: null };
 const cache = new Map(); // id → đơn đầy đủ (có sản phẩm)
+const picked = new Set(); // id các hóa đơn đang tick chọn để xóa
 let root = null;
 let orders = [];
 
@@ -39,6 +41,7 @@ export function render(el) {
     </div>
     <div class="ib-wrap">
       <div class="ib-list-col">
+        <div class="row ib-bulk owner-only" id="ib-bulk"></div>
         <div class="small muted" id="ib-count" style="margin-bottom:6px"></div>
         <div class="ib-list" id="ib-list" role="listbox" aria-label="Danh sách hóa đơn"></div>
       </div>
@@ -56,8 +59,26 @@ export function render(el) {
     state.method = b.dataset.m;
     load();
   };
+  $('#ib-list', el).onchange = (e) => {
+    const cb = e.target.closest('[data-pick]');
+    if (!cb) return;
+    const id = Number(cb.value);
+    if (cb.checked) picked.add(id); else picked.delete(id);
+    cb.closest('.ib-row').classList.toggle('picked', cb.checked);
+    renderBulk();
+  };
+  $('#ib-bulk', el).onchange = (e) => {
+    if (!e.target.matches('#ib-all')) return;
+    if (e.target.checked) orders.forEach((o) => picked.add(o.id)); else picked.clear();
+    renderList();
+  };
+  $('#ib-bulk', el).onclick = (e) => {
+    if (e.target.closest('[data-bulk-del]')) deletePicked();
+    if (e.target.closest('[data-bulk-clear]')) { picked.clear(); renderList(); }
+  };
   $('#ib-list', el).onclick = (e) => {
-    const item = e.target.closest('[data-id]');
+    if (e.target.closest('.ib-pick')) return;
+    const item = e.target.closest('button[data-id]');
     if (item) select(Number(item.dataset.id), { open: phone() });
   };
   load();
@@ -92,19 +113,68 @@ async function load() {
   }
 }
 
+/** Thanh chọn nhiều: Chọn tất cả · Đã chọn N · Xóa (chỉ chủ cửa hàng). */
+function renderBulk() {
+  const bar = $('#ib-bulk', root);
+  if (!bar) return;
+  if (!store.isOwner || !orders.length) { bar.innerHTML = ''; return; }
+  const n = picked.size;
+  const all = n > 0 && orders.every((o) => picked.has(o.id));
+  bar.innerHTML = `<label class="check small"><input type="checkbox" id="ib-all"${all ? ' checked' : ''}> Chọn tất cả</label>
+    <span class="spacer"></span>
+    ${n ? `<span class="small bold">Đã chọn ${n}</span>
+      <button type="button" class="btn btn-sm btn-ghost" data-bulk-clear>Bỏ chọn</button>
+      <button type="button" class="btn btn-sm btn-danger" data-bulk-del>Xóa ${n} hóa đơn</button>` : '<span class="small muted">Tick ô bên trái để chọn hóa đơn cần xóa</span>'}`;
+  const allBox = $('#ib-all', bar);
+  allBox.indeterminate = n > 0 && !all;
+}
+
+async function deletePicked() {
+  const list = orders.filter((o) => picked.has(o.id));
+  if (!list.length) return;
+  const sum = list.reduce((s, o) => s + (Number(o.total) || 0), 0);
+  const shown = list.slice(0, 8);
+  const ok = await confirmBox(`Xóa ${list.length} hóa đơn (tổng ${fmtMoney(sum)})?`, {
+    title: 'Xác nhận xóa hóa đơn',
+    okLabel: `Xóa ${list.length} hóa đơn`,
+    cancelLabel: 'Giữ lại',
+    danger: true,
+    html: `<table class="cf-items" style="margin-top:10px"><thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Ngày</th><th class="num">Tổng</th></tr></thead>
+      <tbody>${shown.map((o) => `<tr><td class="mono">${esc(o.code)}</td><td>${esc(o.customer_name || 'Khách lẻ')}</td><td class="nowrap">${esc(fmtDate(o.created_at))}</td><td class="num">${fmtMoney(o.total)}</td></tr>`).join('')}
+      ${list.length > shown.length ? `<tr><td colspan="4" class="muted">… và ${list.length - shown.length} hóa đơn khác</td></tr>` : ''}</tbody></table>`,
+    note: `Hóa đơn và các lần thu tiền của chúng sẽ bị xóa${store.trackStock ? ', tồn kho được cộng lại' : ''}. Lỡ xóa nhầm thì bấm “Hoàn tác” ngay sau đó.`,
+  });
+  if (!ok) return;
+  try {
+    const r = await api.post('/api/orders/delete', { ids: list.map((o) => o.id) });
+    list.forEach((o) => { picked.delete(o.id); cache.delete(o.id); });
+    if (store.trackStock) store.reloadProducts().catch(() => {});
+    undoToast(`Đã xóa ${r.deleted} hóa đơn`, r.undo, async () => {
+      if (store.trackStock) await store.reloadProducts().catch(() => {});
+      if (root?.isConnected) load();
+    });
+    load();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
 function renderList() {
+  // Bỏ các id đã chọn nhưng không còn trong danh sách (đổi bộ lọc).
+  for (const id of [...picked]) if (!orders.some((o) => o.id === id)) picked.delete(id);
+  renderBulk();
+  const owner = store.isOwner;
   const total = orders.reduce((s, o) => s + (Number(o.total) || 0), 0);
   $('#ib-count', root).textContent = orders.length
     ? `${orders.length} hóa đơn · ${fmtMoney(total)}${orders.length >= LIMIT ? ` · chỉ hiện ${LIMIT} đơn gần nhất, lọc theo ngày để xem đơn cũ hơn` : ''}`
     : '';
-  $('#ib-list', root).innerHTML = orders.length ? orders.map((o) => `
+  $('#ib-list', root).innerHTML = orders.length ? orders.map((o) => `<div class="ib-row${picked.has(o.id) ? ' picked' : ''}">
+    ${owner ? `<label class="ib-pick" title="Chọn để xóa"><input type="checkbox" data-pick value="${o.id}"${picked.has(o.id) ? ' checked' : ''} aria-label="Chọn hóa đơn ${esc(o.code)}"></label>` : ''}
     <button type="button" class="ib-item${o.id === state.selected ? ' active' : ''}" data-id="${o.id}" role="option" aria-selected="${o.id === state.selected}">
       <div class="row ib-item-top"><span class="mono bold">${esc(o.code)}</span><span class="spacer"></span><b>${fmtMoney(o.total)}</b></div>
       <div class="row small"><span class="ib-cust">${esc(o.customer_name || 'Khách lẻ')}</span><span class="spacer"></span><span class="muted nowrap">${esc(fmtDate(o.created_at))}</span></div>
       <div class="small muted ib-names">${esc(o.item_names || '')}${o.item_count > 4 ? ` +${o.item_count - 4}` : ''}</div>
       <div class="row ib-badges">${methodBadge(o.method)} ${statusBadge(o.status, o)}<span class="spacer"></span>
         <span class="small ${o.print_count ? 'muted' : 'text-warn'}">${o.print_count ? `Đã in ${o.print_count} lần` : 'Chưa in'}</span></div>
-    </button>`).join('')
+    </button></div>`).join('')
     : '<div class="empty">Không có hóa đơn nào khớp bộ lọc.</div>';
 }
 

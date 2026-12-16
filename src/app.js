@@ -199,6 +199,11 @@ route('DELETE', '/api/orders/:id', ({ params, query }) => {
   const snap = db.deleteOrder(params.id, query.restore !== '0');
   return { ok: true, undo: offerUndo('Hủy đơn', () => db.restoreOrder(snap)) };
 });
+// Xóa nhiều hóa đơn (chủ cửa hàng). Hoàn tác được trong thời gian hiện nút Hoàn tác.
+route('POST', '/api/orders/delete', ({ body }) => {
+  const snaps = db.deleteOrders(body.ids, body.restore !== false);
+  return { ok: true, deleted: snaps.length, undo: offerUndo(`Xóa ${snaps.length} hóa đơn`, () => db.restoreOrders(snaps)) };
+});
 route('POST', '/api/orders/:id/payments', ({ params, body }) => {
   const { order, snap } = db.addPayment(params.id, body);
   return { ...order, undo: offerUndo('Thu tiền', () => db.restoreOrderPayments(snap)) };

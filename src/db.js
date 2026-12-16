@@ -1275,6 +1275,20 @@ function deleteOrder(id, restoreStock = true) {
   });
 }
 
+/** Hủy nhiều đơn cùng lúc (cộng lại tồn kho). Trả về các bản chụp để hoàn tác. */
+function deleteOrders(ids, restoreStock = true) {
+  const list = [...new Set((ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (!list.length) throw httpError(400, 'Chưa chọn hóa đơn nào');
+  const missing = list.filter((id) => !db.prepare('SELECT 1 FROM orders WHERE id = ?').get(id));
+  if (missing.length) throw httpError(404, `Có ${missing.length} hóa đơn không còn tồn tại, tải lại trang rồi thử lại`);
+  return list.map((id) => deleteOrder(id, restoreStock));
+}
+
+/** Hoàn tác hủy nhiều đơn. */
+function restoreOrders(snaps) {
+  return [...snaps].reverse().map((s) => restoreOrder(s));
+}
+
 function insertRow(table, row) {
   const keys = Object.keys(row).filter((k) => /^[a-z_]+$/.test(k));
   db.prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((k) => row[k]));
@@ -1748,7 +1762,7 @@ module.exports = {
   PAY_METHODS, addPayment, deletePayment, restoreOrderPayments, paymentSnapshot,
   debtSummary, debtOrders, collectDebt, restoreDebt,
   listReceipts, getReceipt, listSuppliers, createReceipt, deleteReceipt, restoreReceipt,
-  createOrder, getOrder, updateOrder, bulkStatus, restoreStatus, deleteOrder, restoreOrder, markPrinted, listOrders, orderCounts,
+  createOrder, getOrder, updateOrder, bulkStatus, restoreStatus, deleteOrder, restoreOrder, deleteOrders, restoreOrders, markPrinted, listOrders, orderCounts,
   listCustomers, customerDetail, createCustomer, updateCustomer, deleteCustomer, restoreCustomer,
   stats, report, closing, getSettings, saveSettings, backupTo,
   exportTables, inspectBackup, currentSummary, restoreFrom,

@@ -671,6 +671,14 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
 .ib-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(100dvh - 260px); overflow-y: auto; padding: 2px; }
 .ib-item { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; cursor: pointer; }
 .ib-item:hover { border-color: var(--border-strong); }
+.ib-row { display: flex; gap: 6px; align-items: stretch; }
+.ib-row > .ib-item { flex: 1; min-width: 0; }
+.ib-pick { display: flex; align-items: center; padding: 0 4px; cursor: pointer; }
+.ib-pick input { width: 18px; height: 18px; cursor: pointer; }
+.ib-row.picked > .ib-item { border-color: var(--bad); background: var(--bad-bg); }
+.ib-bulk { gap: 8px; margin-bottom: 6px; min-height: 32px; flex-wrap: wrap; }
+.ib-bulk:empty { display: none; }
+.ib-bulk .check { padding-left: 4px; }
 .ib-item.active { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 .ib-item .row { gap: 6px; flex-wrap: nowrap; }
 .ib-cust { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
