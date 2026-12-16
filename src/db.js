@@ -723,6 +723,25 @@ function cleanOrderItems(data, opts = {}) {
   return clean;
 }
 
+/**
+ * Chiết khấu trên tổng bill: số tiền trừ cho mỗi sản phẩm (discount_rate) × tổng số lượng.
+ * Khác giảm giá từng món (sửa đơn giá). opts.lockPrice (nhân viên): không được tự đặt chiết khấu,
+ * giữ mức cũ của đơn (opts.keepRate) khi sửa đơn.
+ */
+function billDiscount(data, clean, opts = {}) {
+  const subtotal = clean.reduce((s, it) => s + Math.round(it.qty * it.price), 0);
+  let rate;
+  if (opts.lockPrice) rate = Number(opts.keepRate) || 0;
+  else {
+    const n = parseNumber(data.discount_rate);
+    rate = Number.isNaN(n) || n <= 0 ? 0 : n;
+  }
+  const qty = clean.reduce((s, it) => s + it.qty, 0);
+  const discount = Math.round(rate * qty);
+  if (discount > subtotal) throw httpError(400, `Chiết khấu ${discount.toLocaleString('vi-VN')} đ lớn hơn tiền hàng ${subtotal.toLocaleString('vi-VN')} đ`);
+  return { rate: rate || null, discount, total: subtotal - discount };
+}
+
 function createOrder(data, opts = {}) {
   const clean = cleanOrderItems(data, opts);
   const method = METHODS.includes(data.method) ? data.method : 'cash';
@@ -737,7 +756,7 @@ function createOrder(data, opts = {}) {
     const t = now();
     const code = nextOrderCode(t);
     const customerId = resolveCustomer(data);
-    const total = clean.reduce((s, it) => s + Math.round(it.qty * it.price), 0);
+    const { rate, discount, total } = billDiscount(data, clean, opts);
     // Khách trả trước một phần (đơn chưa thanh toán). Trả đủ thì coi như đã thanh toán.
     let prepaid = 0;
     if (status === 'unpaid') {
@@ -747,14 +766,14 @@ function createOrder(data, opts = {}) {
       if (total > 0 && prepaid === total) status = 'paid';
     }
     if (status === 'paid') prepaid = total;
-    const id = Number(db.prepare(`INSERT INTO orders (code, created_at, customer_name, customer_phone, customer_address, note, method, status, qr_id, total, paid_at, updated_at, customer_id, paid_amount)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    const id = Number(db.prepare(`INSERT INTO orders (code, created_at, customer_name, customer_phone, customer_address, note, method, status, qr_id, total, paid_at, updated_at, customer_id, paid_amount, discount_rate, discount)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       code, t,
       data.customer_name ? String(data.customer_name).trim() : null,
       data.customer_phone ? String(data.customer_phone).trim() : null,
       data.customer_address ? String(data.customer_address).trim() : null,
       data.note ? String(data.note).trim() : null,
-      method, status, qrId, total, status === 'paid' ? t : null, t, customerId, prepaid,
+      method, status, qrId, total, status === 'paid' ? t : null, t, customerId, prepaid, rate, discount,
     ).lastInsertRowid);
     if (prepaid > 0) insertPayment(id, prepaid, payMethod(method), status === 'paid' ? null : 'Trả trước khi lên đơn', t);
     const ins = db.prepare('INSERT INTO order_items (order_id, product_id, name, unit, qty, price, amount, position, list_price) VALUES (?,?,?,?,?,?,?,?,?)');
@@ -801,7 +820,7 @@ function editOrder(id, data, opts = {}) {
       ins.run(o.id, productId, it.name, it.unit, it.qty, it.price, Math.round(it.qty * it.price), i, it.list_price);
       if (productId) changeStock(productId, -it.qty, why, o.id);
     });
-    const total = clean.reduce((s, it) => s + Math.round(it.qty * it.price), 0);
+    const { rate, discount, total } = billDiscount(data, clean, { ...opts, keepRate: o.discount_rate });
 
     // Số tiền khách đã trả theo trạng thái mới.
     let paid;
@@ -825,9 +844,9 @@ function editOrder(id, data, opts = {}) {
     const str = (v) => (v ? String(v).trim() || null : null);
     const createdAt = data.date_mode === 'now' ? t : o.created_at;
     db.prepare(`UPDATE orders SET created_at = ?, customer_name = ?, customer_phone = ?, customer_address = ?, note = ?, method = ?, status = ?, qr_id = ?,
-        total = ?, customer_id = ?, paid_amount = ?, paid_at = ?, updated_at = ? WHERE id = ?`).run(
+        total = ?, discount_rate = ?, discount = ?, customer_id = ?, paid_amount = ?, paid_at = ?, updated_at = ? WHERE id = ?`).run(
       createdAt, str(data.customer_name), str(data.customer_phone), str(data.customer_address), str(data.note), method, status, qrId,
-      total, customerId, paid, status === 'paid' ? (o.status === 'paid' && o.paid_at ? o.paid_at : t) : null, t, o.id,
+      total, rate, discount, customerId, paid, status === 'paid' ? (o.status === 'paid' && o.paid_at ? o.paid_at : t) : null, t, o.id,
     );
     return { order: getOrder(o.id), snap };
   });
@@ -1637,9 +1656,17 @@ function migrate() {
   migrateCustomers();
   migratePayments();
   migrateListPrice();
+  migrateBillDiscount();
 }
 
 /** Giá niêm yết lúc bán, để hóa đơn hiện giảm giá (gạch giá cũ). */
+/** Chiết khấu tổng bill: mức trừ cho mỗi sản phẩm và số tiền chiết khấu của đơn. */
+function migrateBillDiscount() {
+  const cols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+  if (!cols.includes('discount_rate')) db.exec('ALTER TABLE orders ADD COLUMN discount_rate REAL');
+  if (!cols.includes('discount')) db.exec('ALTER TABLE orders ADD COLUMN discount REAL NOT NULL DEFAULT 0');
+}
+
 function migrateListPrice() {
   if (db.prepare('PRAGMA table_info(order_items)').all().some((c) => c.name === 'list_price')) return;
   db.exec('ALTER TABLE order_items ADD COLUMN list_price REAL');
