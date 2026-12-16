@@ -9,7 +9,7 @@ import { api } from './api.js';
 import { store } from './store.js';
 import { renderInvoice } from './invoice.js';
 import { toast, confirmBox, $ } from './utils.js';
-import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor, slipCanvas, slipTextBytes } from './escpos.js';
+import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor, slipCanvas, slipTextBytes, receiptCanvas } from './escpos.js';
 import { paperSpec, paperClass, paperStyle } from './paper.js';
 
 const KEY = 'hv-printer';
@@ -352,6 +352,54 @@ export async function printOrder(order, { copies = 1 } = {}) {
     },
     onDone: mark,
   });
+}
+
+// ---------- ảnh PNG của hóa đơn (gửi Zalo) ----------
+export const COPY_ICON = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+/** Ảnh PNG của hóa đơn: vẽ giống bản in ảnh, nền trắng có lề để xem trên điện thoại cho dễ. */
+async function billPng(order) {
+  const bill = await receiptCanvas(order, store.settings, 720);
+  const m = 28;
+  const out = document.createElement('canvas');
+  out.width = bill.width + m * 2;
+  out.height = bill.height + m * 2;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(bill, m, m);
+  return new Promise((r) => out.toBlob(r, 'image/png'));
+}
+
+const billFile = (order) => `hoa-don-${String(order.code || 'mau').replace(/[^\w-]+/g, '-')}.png`;
+
+/**
+ * Sao chép ảnh hóa đơn vào bộ nhớ tạm để dán vào Zalo (Ctrl+V).
+ * Trình duyệt không cho sao chép ảnh thì chia sẻ ảnh (điện thoại) hoặc tải ảnh về.
+ */
+export async function copyOrderImage(order) {
+  const blob = billPng(order);
+  if (navigator.clipboard?.write && window.ClipboardItem) {
+    try {
+      // Truyền Promise vào ClipboardItem để Safari / iPhone vẫn tính là thao tác của người dùng.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      toast(`Đã sao chép ảnh hóa đơn ${order.code || ''}: mở Zalo và dán (Ctrl+V) để gửi`);
+      return true;
+    } catch { /* thử cách khác */ }
+  }
+  const file = new File([await blob], billFile(order), { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: `Hóa đơn ${order.code || ''}` }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('Trình duyệt không cho sao chép ảnh, đã tải ảnh hóa đơn về máy');
+  return true;
 }
 
 /** In phiếu dạng dòng (vd: phiếu chốt ngày). html: bản dùng cho hộp thoại in của trình duyệt. */

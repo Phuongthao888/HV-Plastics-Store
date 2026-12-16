@@ -3,7 +3,7 @@ import { $, $$, esc, fmtMoney, fmtNum, fmtDate, parseNum, norm, toast, undoToast
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice, discountNote, wasHtml, updateTotals } from '../invoice.js';
-import { printOrder, copiesHtml, readCopies } from '../printer.js';
+import { printOrder, copiesHtml, readCopies, copyOrderImage } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
 
@@ -945,6 +945,7 @@ function showDone(order, edited = false) {
     title: edited ? 'Đã sửa hóa đơn' : 'Hoàn tất đơn hàng',
     body,
     actions: [
+      { label: 'Sao chép ảnh', onClick: () => { copyOrderImage(order); return false; } },
       { label: 'In hóa đơn', onClick: async (close, back) => { await printOrder(order, { copies: readCopies(back) }); return false; } },
       { label: 'Đơn mới', cls: 'btn-primary', onClick: () => { setTimeout(() => $('#pos-search', root)?.focus(), 50); } },
     ],

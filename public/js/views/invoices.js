@@ -3,7 +3,7 @@
 import { $, $$, esc, fmtMoney, fmtDate, toast, modal, debounce, METHODS, statusBadge, methodBadge } from '../utils.js';
 import { api } from '../api.js';
 import { renderInvoice } from '../invoice.js';
-import { printOrder, copiesHtml, readCopies } from '../printer.js';
+import { printOrder, copiesHtml, readCopies, copyOrderImage, COPY_ICON } from '../printer.js';
 import { openOrder } from './payments.js';
 import { startEdit } from './order.js';
 
@@ -138,6 +138,7 @@ function viewHtml(o) {
   return `<div class="ib-actions row">
       ${copiesHtml()}
       <button type="button" class="btn btn-primary" data-print>${PRINT_ICON}In hóa đơn</button>
+      <button type="button" class="btn" data-copy-png title="Sao chép ảnh PNG của hóa đơn để dán vào Zalo">${COPY_ICON}Sao chép ảnh</button>
       <button type="button" class="btn" data-edit title="Mở hóa đơn ở màn Bán hàng để sửa sản phẩm, giá, khách hàng, thanh toán rồi in lại">
         <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Sửa hóa đơn</button>
       <button type="button" class="btn" data-detail>Chi tiết / thanh toán</button>
@@ -160,6 +161,7 @@ function drawView(box, o, onClose) {
     renderList();
     if (box.isConnected) drawView(box, next, onClose);
   };
+  $('[data-copy-png]', box).onclick = () => copyOrderImage(o);
   $('[data-edit]', box).onclick = () => {
     onClose?.();
     cache.delete(o.id);
