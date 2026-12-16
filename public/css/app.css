@@ -513,6 +513,7 @@ body.role-staff .status-pick:has(> .owner-only) > button { grid-column: 1 / -1; 
   .pos-actions .draft-state { display: none; }
   .pos-actions .printer-chip { max-width: 120px; padding-left: 6px; padding-right: 6px; }
   .pos-actions > .row:last-of-type > .spacer { display: none; }
+  #btn-copy .btn-copy-label { display: none; }
   .pos-actions > .row:last-of-type > .btn { flex: 1 1 0; min-width: 0; justify-content: center; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
   .pos-actions > .row:last-of-type > #btn-save-print { flex-grow: 1.6; }
   /* Thanh tổng tiền + nút lưu bám sát đáy màn hình (tràn hết bề ngang, không phải khối nổi), gọn 2 hàng thấp. */

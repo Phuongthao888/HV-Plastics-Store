@@ -357,8 +357,12 @@ export async function printOrder(order, { copies = 1 } = {}) {
 // ---------- ảnh PNG của hóa đơn (gửi Zalo) ----------
 export const COPY_ICON = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 
+const localNow = () => { const d = new Date(); const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
+
 /** Ảnh PNG của hóa đơn: vẽ giống bản in ảnh, nền trắng có lề để xem trên điện thoại cho dễ. */
 async function billPng(order) {
+  // Hóa đơn chưa lưu: chưa có ngày lập, lấy giờ hiện tại.
+  if (!order.created_at) order = { ...order, created_at: localNow() };
   const bill = await receiptCanvas(order, store.settings, 720);
   const m = 28;
   const out = document.createElement('canvas');
@@ -383,7 +387,7 @@ export async function copyOrderImage(order) {
     try {
       // Truyền Promise vào ClipboardItem để Safari / iPhone vẫn tính là thao tác của người dùng.
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      toast(`Đã sao chép ảnh hóa đơn ${order.code || ''}: mở Zalo và dán (Ctrl+V) để gửi`);
+      toast(`Đã sao chép ảnh hóa đơn${order.code ? ' ' + order.code : ''}: mở Zalo và dán (Ctrl+V) để gửi`);
       return true;
     } catch { /* thử cách khác */ }
   }

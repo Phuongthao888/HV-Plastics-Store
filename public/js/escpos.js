@@ -202,7 +202,7 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   p.gap(6);
   p.text(s.invoice_title || 'HÓA ĐƠN BÁN HÀNG', { size: Math.max(0.9, Math.min(1.1, nameSize * 0.82)), bold: true, align: 'center' });
   p.gap(4);
-  p.lr('Số: ' + (order.code || ''), fmtDate(order.created_at) || '');
+  p.lr(order.code ? 'Số: ' + order.code : 'Ngày:', fmtDate(order.created_at) || '');
   if (show('inv_show_customer')) {
     if (order.customer_name) p.text('Khách hàng: ' + order.customer_name, { bold: true });
     if (order.customer_phone) p.text('SĐT: ' + order.customer_phone);

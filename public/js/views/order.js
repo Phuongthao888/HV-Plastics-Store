@@ -3,7 +3,7 @@ import { $, $$, esc, fmtMoney, fmtNum, fmtDate, parseNum, norm, toast, undoToast
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { renderInvoice, discountNote, wasHtml, updateTotals } from '../invoice.js';
-import { printOrder, copiesHtml, readCopies, copyOrderImage } from '../printer.js';
+import { printOrder, copiesHtml, readCopies, copyOrderImage, COPY_ICON } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
 
@@ -225,6 +225,7 @@ export function render(el) {
           <div class="row">
             <button class="btn" id="btn-reset" type="button">${draft.editing ? 'Hủy sửa' : 'Làm mới'}</button>
             <span class="spacer"></span>
+            <button class="btn" id="btn-copy" type="button" title="Sao chép ảnh hóa đơn đang soạn để dán vào Zalo (không cần lưu đơn)" aria-label="Sao chép ảnh hóa đơn">${COPY_ICON}<span class="btn-copy-label">Sao chép</span></button>
             <button class="btn" id="btn-save" type="button">${draft.editing ? 'Lưu thay đổi' : 'Lưu đơn'}</button>
             <button class="btn btn-primary btn-lg" id="btn-save-print" type="button">
               <svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>Lưu &amp; In
@@ -267,6 +268,10 @@ export function render(el) {
   renderDraftState();
   notifyRestored();
   $('#btn-save', el).onclick = () => submit(false);
+  $('#btn-copy', el).onclick = () => {
+    if (!draft.items.length) { toast('Hóa đơn chưa có sản phẩm', 'error'); $('#pos-search', root)?.focus(); return; }
+    copyOrderImage(draftOrder());
+  };
   $('#btn-save-print', el).onclick = () => submit(true);
   setTimeout(() => $('#pos-search', el)?.focus(), 0);
 }
