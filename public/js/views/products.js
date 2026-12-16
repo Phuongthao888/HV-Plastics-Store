@@ -105,32 +105,48 @@ async function openDupGroup(key) {
     if (c.role === 'price') return esc(fmtMoney(v));
     return esc(c.type === 'REAL' ? fmtNum(v) : v);
   };
-  // Mặc định giữ sản phẩm bán nhiều nhất (cùng số thì sản phẩm tạo trước).
-  const keep0 = [...list].sort((a, b) => (usage[b.id]?.orders || 0) - (usage[a.id]?.orders || 0) || a.id - b.id)[0].id;
+  // Thứ tự ưu tiên: bán nhiều nhất trước (cùng số thì sản phẩm tạo trước).
+  // Mặc định giữ sản phẩm đầu tiên; sản phẩm bị bỏ gộp vào sản phẩm giữ lại đứng đầu.
+  const rank = [...list].sort((a, b) => (usage[b.id]?.orders || 0) - (usage[a.id]?.orders || 0) || a.id - b.id).map((p) => p.id);
+  const keep0 = rank[0];
   const body = document.createElement('div');
-  body.innerHTML = `<p class="small muted" style="margin-top:0">${list.length} sản phẩm cùng tên và cùng ĐVT. Nếu là <b>một sản phẩm nhập trùng</b>: chọn sản phẩm <b>giữ lại</b>, các sản phẩm được đánh dấu “Bỏ” sẽ bị xóa và đơn hàng cũ của chúng chuyển sang sản phẩm giữ lại.
+  body.innerHTML = `<p class="small muted" style="margin-top:0">${list.length} sản phẩm cùng tên và cùng ĐVT. Nếu là <b>một sản phẩm nhập trùng</b>: mỗi dòng chọn <b>Giữ</b> hoặc <b>Bỏ</b> (giữ được nhiều sản phẩm). Sản phẩm “Bỏ” sẽ bị xóa và đơn hàng cũ của chúng chuyển sang sản phẩm giữ lại.
       Nếu là <b>các sản phẩm khác nhau</b> thì bấm “Sản phẩm khác nhau”. Lỡ gộp nhầm thì bấm “Hoàn tác” ngay sau đó.</p>
-    <div class="table-wrap"><table class="table dup-table"><thead><tr><th>Giữ lại</th><th>Bỏ</th>${show.map((c) => `<th class="${c.type === 'REAL' ? 'num' : ''}">${esc(c.label)}</th>`).join('')}<th>Đã bán</th></tr></thead>
+    <div class="table-wrap"><table class="table dup-table"><thead><tr><th>Giữ</th><th>Bỏ</th>${show.map((c) => `<th class="${c.type === 'REAL' ? 'num' : ''}">${esc(c.label)}</th>`).join('')}<th>Đã bán</th></tr></thead>
     <tbody>${list.map((p) => `<tr data-id="${p.id}">
-      <td><input type="radio" name="keep" value="${p.id}"${p.id === keep0 ? ' checked' : ''} aria-label="Giữ lại"></td>
-      <td><input type="checkbox" data-drop value="${p.id}"${p.id === keep0 ? ' disabled' : ' checked'} aria-label="Bỏ"></td>
+      <td><input type="checkbox" data-keep value="${p.id}"${p.id === keep0 ? ' checked' : ''} aria-label="Giữ"></td>
+      <td><input type="checkbox" data-drop value="${p.id}"${p.id === keep0 ? '' : ' checked'} aria-label="Bỏ"></td>
       ${show.map((c) => `<td class="${c.type === 'REAL' ? 'num' : ''}">${val(p, c)}</td>`).join('')}
-      <td class="nowrap small">${usage[p.id] ? `${usage[p.id].orders} đơn · SL ${fmtNum(usage[p.id].qty)}` : '<span class="muted">Chưa bán</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+      <td class="nowrap small">${usage[p.id] ? `${usage[p.id].orders} đơn · SL ${fmtNum(usage[p.id].qty)}` : '<span class="muted">Chưa bán</span>'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted" data-merge-hint style="margin-bottom:0"></p>`;
+  const ids = (sel, el = body) => $$(sel, el).map((cb) => Number(cb.value));
+  const target = (keepIds) => rank.find((id) => keepIds.includes(id));
   const sync = () => {
-    const keep = Number($('input[name=keep]:checked', body).value);
-    $$('[data-drop]', body).forEach((cb) => {
-      const self = Number(cb.value) === keep;
-      if (self) cb.checked = false;
-      else if (cb.disabled) cb.checked = true;
-      cb.disabled = self;
-      cb.closest('tr').classList.toggle('is-keep', self);
-      cb.closest('tr').classList.toggle('is-drop', !self && cb.checked);
+    const keep = ids('[data-keep]:checked');
+    const drop = ids('[data-drop]:checked');
+    $$('tr[data-id]', body).forEach((tr) => {
+      const id = Number(tr.dataset.id);
+      tr.classList.toggle('is-keep', keep.includes(id));
+      tr.classList.toggle('is-drop', drop.includes(id));
     });
-    const n = $$('[data-drop]:checked', body).length;
     const btn = $('[data-merge]', dlg.el);
-    if (btn) { btn.textContent = `Trùng: giữ 1, bỏ ${n} sản phẩm`; btn.disabled = !n; }
+    if (btn) {
+      btn.textContent = keep.length > 1 ? `Giữ ${keep.length}, bỏ ${drop.length} sản phẩm` : `Trùng: giữ 1, bỏ ${drop.length} sản phẩm`;
+      btn.disabled = !keep.length || !drop.length;
+    }
+    const hint = $('[data-merge-hint]', body);
+    const t = list.find((p) => p.id === target(keep));
+    hint.innerHTML = !keep.length ? '<b>Phải giữ lại ít nhất 1 sản phẩm.</b>'
+      : drop.length && keep.length > 1 ? `Đơn hàng cũ của sản phẩm bị bỏ sẽ chuyển sang “${esc(store.name(t))}” (${esc(store.value(t, 'sku') || 'không mã')}, ${esc(store.value(t, 'unit') || '')}, ${esc(fmtMoney(store.value(t, 'price') || 0))}).` : '';
   };
-  body.onchange = sync;
+  // Giữ và Bỏ loại trừ nhau trên cùng một dòng.
+  body.onchange = (e) => {
+    const cb = e.target;
+    if (cb.matches('[data-keep], [data-drop]') && cb.checked) {
+      cb.closest('tr').querySelector(cb.matches('[data-keep]') ? '[data-drop]' : '[data-keep]').checked = false;
+    }
+    sync();
+  };
   const dlg = modal({
     title: `Sản phẩm trùng tên và ĐVT: ${store.name(list[0])}`,
     body,
@@ -144,10 +160,19 @@ async function openDupGroup(key) {
         toast('Đã đánh dấu là các sản phẩm khác nhau');
       } },
       { label: 'Trùng: giữ 1, bỏ còn lại', cls: 'btn-danger', onClick: async (close, back) => {
-        const keep = Number($('input[name=keep]:checked', back).value);
-        const remove = $$('[data-drop]:checked', back).map((cb) => Number(cb.value));
+        const keepIds = ids('[data-keep]:checked', back);
+        const remove = ids('[data-drop]:checked', back);
+        if (!keepIds.length) { toast('Phải giữ lại ít nhất 1 sản phẩm', 'error'); return false; }
         if (!remove.length) { toast('Chưa chọn sản phẩm nào để bỏ', 'error'); return false; }
+        const keep = target(keepIds);
         const r = await api.post('/api/products/merge', { keep, remove });
+        // Giữ nhiều sản phẩm: các sản phẩm còn lại xem như khác nhau, không đánh dấu trùng nữa.
+        const rest = list.filter((p) => !remove.includes(p.id));
+        if (rest.length > 1) {
+          const ok = dupOk();
+          ok.add(groupSig(key, rest));
+          store.settings = await api.put('/api/settings', { dup_ok: JSON.stringify([...ok]) });
+        }
         await store.reloadProducts();
         state.selected.clear();
         renderTable();
