@@ -2,8 +2,7 @@
 import { $, $$, esc, fmtMoney, fmtNum, fmtDate, parseNum, norm, toast, undoToast, modal, confirmBox, moneyInput, numberToWords, METHODS } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
-import { renderInvoice, discountNote, wasHtml } from '../invoice.js';
-import { totalDiscount } from '../paper.js';
+import { renderInvoice, discountNote, wasHtml, updateTotals } from '../invoice.js';
 import { printOrder, copiesHtml, readCopies } from '../printer.js';
 import { openPrinterSetup, printerChip } from '../printer-setup.js';
 import { qrCardBody, qrTitle } from '../qr.js';
@@ -20,7 +19,7 @@ let results = [];
 let currentIdx = -1; // món đang chọn trong hóa đơn (vừa thêm / đang sửa): phím + / − đổi số lượng món này
 
 function emptyDraft() {
-  return { items: [], manualPrice: true, prepaid: 0, method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
+  return { items: [], manualPrice: true, billDiscount: false, discountRate: 0, prepaid: 0, method: 'cash', status: 'paid', statusTouched: false, qr_id: null, customer_id: null, customer_name: '', customer_phone: '', customer_address: '', note: '' };
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (d && Array.isArray(d.items)) return { ...emptyDraft(), ...d }; } catch { /* bỏ qua */ }
@@ -66,12 +65,20 @@ function defaultQrId() {
   return (store.qr.find((q) => q.is_default) || store.qr[0])?.id ?? null;
 }
 
+function billDiscountOn() {
+  return !!draft.billDiscount && store.isOwner;
+}
+
 function draftOrder() {
-  const total = draft.items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
+  const subtotal = draft.items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
+  // Chiết khấu tổng bill: mức trừ mỗi sản phẩm × tổng số lượng (chỉ khi bật ô "Chiết khấu tổng bill").
+  const discount_rate = billDiscountOn() ? Number(draft.discountRate) || 0 : 0;
+  const discount = Math.round(discount_rate * draft.items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+  const total = subtotal - discount;
   const paid_amount = draft.status === 'unpaid' ? Math.min(Number(draft.prepaid) || 0, total) : 0;
   // Sửa đơn: hóa đơn in ngày lập cũ, hoặc ngày sửa (để trống → hóa đơn hiện giờ hiện tại).
   const ed = draft.editing ? { code: draft.editing.code, created_at: draft.editing.dateMode === 'now' ? null : draft.editing.created_at } : {};
-  return { ...draft, ...ed, total, paid_amount, qr: store.qr.find((q) => q.id === draft.qr_id) || null };
+  return { ...draft, ...ed, subtotal, discount_rate, discount, total, paid_amount, qr: store.qr.find((q) => q.id === draft.qr_id) || null };
 }
 
 /**
@@ -92,6 +99,8 @@ export function startEdit(order) {
     method: order.method || 'cash',
     status: unpaid ? 'unpaid' : 'paid',
     statusTouched: true,
+    billDiscount: Number(order.discount_rate) > 0,
+    discountRate: Number(order.discount_rate) || 0,
     prepaid: unpaid ? Number(order.paid_amount) || 0 : 0,
     qr_id: order.qr_id || null,
     customer_id: order.customer_id || null,
@@ -197,10 +206,12 @@ export function render(el) {
           </div>
         </div>` : ''}
         <div class="price-bar">
-          <label class="switch" title="Tắt: đơn giá lấy theo giá niêm yết và bị khóa. Bật: sửa giá (giảm giá) cho khách này.">
-            <input type="checkbox" id="manual-price" role="switch" ${draft.manualPrice && store.isOwner ? 'checked' : ''}${store.isOwner ? '' : ' disabled'}><span class="switch-track"></span>
-            <span class="bold">Chỉnh sửa giá thủ công</span>
-          </label>
+          <div class="disc-picks" role="group" aria-label="Kiểu giảm giá">
+            <label class="check" title="Sửa đơn giá từng món trên hóa đơn (giảm giá theo món). Bỏ chọn: đơn giá theo giá niêm yết và bị khóa.">
+              <input type="checkbox" id="manual-price" ${draft.manualPrice && store.isOwner ? 'checked' : ''}${store.isOwner ? '' : ' disabled'}> Giảm giá từng món</label>
+            <label class="check" title="Nhập số tiền chiết khấu cho mỗi sản phẩm; tổng chiết khấu = số đó × tổng số lượng, trừ vào tổng bill.">
+              <input type="checkbox" id="bill-disc" ${billDiscountOn() ? 'checked' : ''}${store.isOwner ? '' : ' disabled'}> Chiết khấu tổng bill</label>
+          </div>
           <span class="small muted" id="price-hint"></span>
         </div>
         <div class="paper-preview" id="invoice-box"></div>
@@ -645,6 +656,13 @@ function renderPriceHint() {
 }
 
 function bindManualPrice() {
+  const bill = $('#bill-disc', root);
+  bill.onchange = () => {
+    draft.billDiscount = bill.checked;
+    saveDraft();
+    renderInvoiceBox();
+    if (bill.checked) setTimeout(() => $('#invoice-box [data-bill-rate]', root)?.focus(), 0);
+  };
   const cb = $('#manual-price', root);
   cb.onchange = async () => {
     if (cb.checked) {
@@ -679,7 +697,9 @@ function bindManualPrice() {
 function renderInvoiceBox() {
   const box = $('#invoice-box', root);
   const order = draftOrder();
-  box.innerHTML = renderInvoice(order, { editable: true, priceEditable });
+  box.innerHTML = renderInvoice(order, { editable: true, priceEditable, billEdit: billDiscountOn() });
+  const rateInp = $('[data-bill-rate]', box);
+  if (rateInp) moneyInput(rateInp);
   renderPriceHint();
   $('#pos-total', root).textContent = fmtMoney(order.total);
   $$('input[data-f="price"]', box).forEach(moneyInput);
@@ -692,6 +712,13 @@ function renderInvoiceBox() {
   $$(`tr[data-i="${currentIdx}"]`, box).forEach((tr) => tr.classList.add('is-current'));
 
   box.oninput = (e) => {
+    if (e.target.matches('[data-bill-rate]')) {
+      const n = parseNum(e.target.value);
+      draft.discountRate = Number.isNaN(n) || n < 0 ? 0 : n;
+      saveDraft();
+      refreshTotals();
+      return;
+    }
     const inp = e.target.closest('[data-f]');
     if (!inp) return;
     const tr = inp.closest('tr');
@@ -756,14 +783,8 @@ function renderInvoiceBox() {
 function refreshTotals() {
   const o = draftOrder();
   const box = $('#invoice-box', root);
-  $('[data-total]', box).textContent = new Intl.NumberFormat('vi-VN').format(o.total) + ' đ';
-  $('[data-words]', box).textContent = numberToWords(o.total);
-  $('[data-qty]', box).textContent = fmtNum(o.items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
-  const disc = totalDiscount(o.items);
-  $('[data-disc-total]', box).textContent = '-' + new Intl.NumberFormat('vi-VN').format(disc) + ' đ';
-  $('[data-disc-row]', box).hidden = !(disc > 0);
-  $('[data-list-total]', box).textContent = new Intl.NumberFormat('vi-VN').format(o.total + disc) + ' đ';
-  $('[data-list-row]', box).hidden = !(disc > 0);
+  updateTotals(box, o, { billEdit: billDiscountOn() });
+  $('[data-bill-total]', box)?.closest('[data-bill-row]')?.classList.toggle('is-bad', o.total < 0);
   $('#pos-total', root).textContent = fmtMoney(o.total);
 }
 
@@ -884,6 +905,7 @@ async function submit(print) {
   if (!(await confirmOverStock())) return;
   const zero = draft.items.filter((it) => !(Number(it.price) > 0));
   if (zero.length && !(await confirmBox(`Có ${zero.length} sản phẩm giá 0 ₫ (${zero.map((z) => z.name).join(', ')}). Vẫn lưu?`))) return;
+  if (draftOrder().total < 0) { toast('Chiết khấu lớn hơn tiền hàng', 'error'); $('#invoice-box [data-bill-rate]', root)?.focus(); return; }
   if (draft.method === 'transfer' && !draft.qr_id && store.qr.length) draft.qr_id = defaultQrId();
   const prepaid = draft.status === 'unpaid' ? Number(draft.prepaid) || 0 : 0;
   if (prepaid > draftOrder().total) { toast('Số tiền khách trả trước lớn hơn tổng đơn', 'error'); $('#prepaid', root)?.focus(); return; }
@@ -892,6 +914,7 @@ async function submit(print) {
   try {
     const payload = {
       items: draft.items.map(({ product_id, name, unit, qty, price, list_price }) => ({ product_id, name, unit, qty, price, list_price })),
+      discount_rate: billDiscountOn() ? Number(draft.discountRate) || 0 : 0,
       method: draft.method, status: draft.status, paid_amount: prepaid, qr_id: draft.method === 'transfer' ? draft.qr_id : null,
       customer_id: draft.customer_id, customer_name: draft.customer_name, customer_phone: draft.customer_phone, customer_address: draft.customer_address, note: draft.note,
     };

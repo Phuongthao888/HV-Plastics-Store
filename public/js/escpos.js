@@ -3,7 +3,7 @@
 //   và mã QR trên mọi máy in ESC/POS, không phụ thuộc bảng mã của máy.
 // - Chế độ chữ: gửi văn bản bỏ dấu, nhanh hơn, dùng khi máy in không in được ảnh.
 import { fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
-import { paperSpec, shows, oldPrice, phoneLines, totalDiscount } from './paper.js';
+import { paperSpec, shows, oldPrice, phoneLines, billTotals } from './paper.js';
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -21,7 +21,7 @@ function receiptModel(order, settings) {
   return {
     items, total, paid, partial, due: Math.max(0, total - paid),
     totalQty: items.reduce((s, it) => s + (Number(it.qty) || 0), 0),
-    discount: totalDiscount(items),
+    bt: billTotals({ ...order, items }),
     statusText: order.status === 'paid' ? 'ĐÃ THANH TOÁN' : partial ? 'ĐÃ TRẢ MỘT PHẦN' : 'CHƯA THANH TOÁN',
     qr: order.method === 'transfer' ? order.qr : null,
     settings,
@@ -233,10 +233,9 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   }
   p.sep();
   if (show('inv_show_qty')) p.lr('Tổng số lượng:', fmtNum(m.totalQty));
-  if (m.discount > 0) {
-    p.lr('Tổng giá gốc:', money(m.total + m.discount) + ' đ');
-    p.lr('Giảm giá:', '-' + money(m.discount) + ' đ');
-  }
+  if (m.bt.itemDisc > 0 || m.bt.billDisc > 0) p.lr(m.bt.startLabel + ':', money(m.bt.start) + ' đ');
+  if (m.bt.itemDisc > 0) p.lr('Giảm giá món:', '-' + money(m.bt.itemDisc) + ' đ');
+  if (m.bt.billDisc > 0) p.lr(`Chiết khấu (${money(m.bt.rate)} × ${fmtNum(m.bt.qty)} SP):`, '-' + money(m.bt.billDisc) + ' đ');
   p.lr('TỔNG CỘNG', money(m.total) + ' đ', { size: 1.35, bold: true });
   if (show('inv_show_words')) p.text(numberToWords(m.total), { italic: true, size: 0.9 });
   if (m.partial) {
@@ -382,10 +381,9 @@ function textBytes(order, settings) {
   }
   sep();
   if (show('inv_show_qty')) lr('Tong so luong:', fmtNum(m.totalQty));
-  if (m.discount > 0) {
-    lr('Tong gia goc:', money(m.total + m.discount) + ' d');
-    lr('Giam gia:', '-' + money(m.discount) + ' d');
-  }
+  if (m.bt.itemDisc > 0 || m.bt.billDisc > 0) lr((m.bt.itemDisc > 0 ? 'Tong gia goc' : 'Tong tien hang') + ':', money(m.bt.start) + ' d');
+  if (m.bt.itemDisc > 0) lr('Giam gia mon:', '-' + money(m.bt.itemDisc) + ' d');
+  if (m.bt.billDisc > 0) lr(`Chiet khau (${money(m.bt.rate)} x ${fmtNum(m.bt.qty)} SP):`, '-' + money(m.bt.billDisc) + ' d');
   bold(true); lr('TONG CONG:', money(m.total) + ' d'); bold(false);
   if (m.partial) { lr('Da tra:', money(m.paid) + ' d'); lr('Con lai:', money(m.due) + ' d'); }
   lr('Thanh toan:', METHODS[order.method] || '');

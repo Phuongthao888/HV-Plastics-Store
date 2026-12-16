@@ -649,6 +649,9 @@ form:has([name=track_stock]:not(:checked)) [data-stock-only] { display: none; }
 .sheet-email { margin-top: 6px; gap: 8px; }
 .sheet-email code { padding: 6px 8px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; word-break: break-all; }
 .sheet-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.disc-picks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.disc-picks .check { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.disc-picks input { width: 17px; height: 17px; accent-color: var(--primary, #2563eb); cursor: pointer; }
 .ib-filters { flex-wrap: wrap; gap: 8px; }
 .ib-filters #ib-q { flex: 1 1 240px; min-width: 0; }
 .ib-filters input[type=date] { width: 140px; }

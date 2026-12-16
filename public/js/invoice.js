@@ -1,7 +1,7 @@
 // Dựng hóa đơn HTML — dùng chung cho xem trước khi tạo đơn, xem lại đơn và bản in.
 import { esc, fmtDate, fmtNum, numberToWords, METHODS } from './utils.js';
 import { store } from './store.js';
-import { paperClass, paperStyle, shows, oldPrice, phoneLines, totalDiscount } from './paper.js';
+import { paperClass, paperStyle, shows, oldPrice, phoneLines, billTotals } from './paper.js';
 
 const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) || 0));
 
@@ -10,11 +10,11 @@ const money = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(n) 
  * editable: hiển thị ô nhập cho tên/SL/đơn giá (màn hình tạo đơn).
  * priceEditable(it): khi editable, cho phép sửa đơn giá của dòng này không (mặc định: có).
  */
-export function renderInvoice(order, { editable = false, priceEditable = () => true, settings = store.settings } = {}) {
+export function renderInvoice(order, { editable = false, priceEditable = () => true, billEdit = false, settings = store.settings } = {}) {
   const items = order.items || [];
   const total = order.total ?? items.reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.price) || 0)), 0);
   const totalQty = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
-  const discount = totalDiscount(items);
+  const bt = billTotals(order);
   const show = (key) => shows(settings, key);
   const lines = settings.inv_layout === 'lines';
   // Cột ĐVT: luôn có khi soạn đơn; hóa đơn in thì theo cài đặt "Đơn vị tính".
@@ -100,8 +100,11 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
     </table>
     <div class="inv-sep"></div>
     <div class="inv-row"${editable || show('inv_show_qty') ? '' : ' hidden'}><span>Tổng số lượng:</span><span data-qty>${fmtNum(totalQty)}</span></div>
-    <div class="inv-row" data-list-row${discount > 0 ? '' : ' hidden'}><span>Tổng giá gốc:</span><span data-list-total>${money(total + discount)} đ</span></div>
-    <div class="inv-row inv-disc-total" data-disc-row${discount > 0 ? '' : ' hidden'}><span>Giảm giá:</span><span data-disc-total>-${money(discount)} đ</span></div>
+    <div class="inv-row" data-list-row${bt.itemDisc > 0 || bt.billDisc > 0 || billEdit ? '' : ' hidden'}><span data-list-label>${bt.startLabel}:</span><span data-list-total>${money(bt.start)} đ</span></div>
+    <div class="inv-row inv-disc-total" data-disc-row${bt.itemDisc > 0 ? '' : ' hidden'}><span>Giảm giá món:</span><span data-disc-total>-${money(bt.itemDisc)} đ</span></div>
+    ${billEdit
+      ? `<div class="inv-row inv-disc-total inv-bill-edit" data-bill-row><span>Chiết khấu <input class="inv-input bill-rate" data-bill-rate inputmode="numeric" placeholder="0" value="${bt.rate ? money(bt.rate) : ''}" aria-label="Chiết khấu cho mỗi sản phẩm (đ)"> × <span data-bill-qty>${fmtNum(bt.qty)}</span> SP</span><span data-bill-total>-${money(bt.billDisc)} đ</span></div>`
+      : `<div class="inv-row inv-disc-total" data-bill-row${bt.billDisc > 0 ? '' : ' hidden'}><span>Chiết khấu (${money(bt.rate)} × ${fmtNum(bt.qty)} SP):</span><span data-bill-total>-${money(bt.billDisc)} đ</span></div>`}
     <div class="inv-total"><span>TỔNG CỘNG</span><span data-total>${money(total)} đ</span></div>
     <div class="inv-words" data-words${editable || show('inv_show_words') ? '' : ' hidden'}>${esc(numberToWords(total))}</div>
     ${paidLines}
@@ -126,6 +129,24 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
 export function wasHtml(it) {
   const old = oldPrice(it);
   return old === null ? '' : `<s>${money(old)}</s>`;
+}
+
+/** Cập nhật các dòng tổng tiền của hóa đơn đang soạn (không dựng lại, giữ con trỏ trong ô đang gõ). */
+export function updateTotals(box, order, { billEdit = false } = {}) {
+  const bt = billTotals(order);
+  const fmt = (n) => money(n) + ' đ';
+  const set = (sel, text) => { const el = box.querySelector(sel); if (el) el.textContent = text; };
+  const show = (sel, on) => { const el = box.querySelector(sel); if (el) el.hidden = !on; };
+  set('[data-qty]', fmtNum(bt.qty));
+  set('[data-list-label]', bt.startLabel + ':');
+  set('[data-list-total]', fmt(bt.start));
+  show('[data-list-row]', bt.itemDisc > 0 || bt.billDisc > 0 || billEdit);
+  set('[data-disc-total]', '-' + fmt(bt.itemDisc));
+  show('[data-disc-row]', bt.itemDisc > 0);
+  set('[data-bill-qty]', fmtNum(bt.qty));
+  set('[data-bill-total]', '-' + fmt(bt.billDisc));
+  set('[data-total]', fmt(bt.total));
+  set('[data-words]', numberToWords(bt.total));
 }
 
 export function discountNote(it) {
