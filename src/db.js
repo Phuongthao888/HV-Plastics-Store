@@ -388,6 +388,14 @@ function mergeProducts(keep, remove) {
   for (const id of ids) if (!getProduct(id)) throw httpError(404, `Không tìm thấy sản phẩm #${id}`);
   return transaction(() => {
     const json = JSON.stringify(ids);
+    // Bản chụp để hoàn tác: sản phẩm bị bỏ, sản phẩm giữ lại, các dòng tham chiếu được chuyển sang.
+    const snap = {
+      keep: db.prepare('SELECT * FROM products WHERE id = ?').get(keep),
+      products: db.prepare('SELECT * FROM products WHERE id IN (SELECT value FROM json_each(?))').all(json),
+      refs: {},
+      moveId: null,
+    };
+    for (const t of REF_TABLES) snap.refs[t] = db.prepare(`SELECT id, product_id FROM ${t} WHERE product_id IN (SELECT value FROM json_each(?))`).all(json);
     const stock = roleColumn('stock');
     if (stock) {
       const add = ids.reduce((s, id) => s + (Number(getProduct(id)[stock.col]) || 0), 0);
@@ -395,14 +403,36 @@ function mergeProducts(keep, remove) {
         const balance = (Number(getProduct(keep)[stock.col]) || 0) + add;
         db.prepare(`UPDATE products SET ${qid(stock.col)} = ? WHERE id = ?`).run(balance, keep);
         logMove(keep, add, balance, 'Gộp sản phẩm trùng', null);
+        snap.moveId = db.prepare('SELECT MAX(id) AS id FROM stock_moves').get().id;
       }
     }
-    for (const t of ['order_items', 'stock_receipt_items', 'stock_moves']) {
+    for (const t of REF_TABLES) {
       db.prepare(`UPDATE ${t} SET product_id = ? WHERE product_id IN (SELECT value FROM json_each(?))`).run(keep, json);
     }
     const del = db.prepare('DELETE FROM products WHERE id = ?');
     for (const id of ids) del.run(id);
-    return { product: getProduct(keep), removed: ids };
+    return { product: getProduct(keep), removed: ids, snap };
+  });
+}
+const REF_TABLES = ['order_items', 'stock_receipt_items', 'stock_moves'];
+
+/** Hoàn tác gộp sản phẩm: dựng lại các sản phẩm đã bỏ (đúng ID), trả đơn hàng / kho về đúng sản phẩm cũ. */
+function restoreMerge(snap) {
+  return transaction(() => {
+    for (const p of snap.products) {
+      if (getProduct(p.id)) throw httpError(409, `Sản phẩm #${p.id} đã có lại, không hoàn tác được`);
+    }
+    for (const p of snap.products) insertRow('products', p);
+    for (const [t, rows] of Object.entries(snap.refs)) {
+      const st = db.prepare(`UPDATE ${t} SET product_id = ? WHERE id = ?`);
+      for (const r of rows) st.run(r.product_id, r.id);
+    }
+    if (snap.moveId) db.prepare('DELETE FROM stock_moves WHERE id = ?').run(snap.moveId);
+    const stock = roleColumn('stock');
+    if (stock && snap.keep && getProduct(snap.keep.id)) {
+      db.prepare(`UPDATE products SET ${qid(stock.col)} = ? WHERE id = ?`).run(snap.keep[stock.col], snap.keep.id);
+    }
+    return { restored: snap.products.map((p) => p.id) };
   });
 }
 
@@ -1713,7 +1743,7 @@ migrate();
 module.exports = {
   conn: db, DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
   getColumns, roleColumn, addColumn, updateColumn, reorderColumns, dropColumn,
-  listProducts, getProduct, createProduct, updateProduct, deleteProducts, mergeProducts, productUsage, adjustStock, stockMoves, importProducts,
+  listProducts, getProduct, createProduct, updateProduct, deleteProducts, mergeProducts, restoreMerge, productUsage, adjustStock, stockMoves, importProducts,
   listQr, getQr, saveQr, deleteQr, editOrder, restoreEditedOrder, productSheetValues, syncProductsFromSheet,
   PAY_METHODS, addPayment, deletePayment, restoreOrderPayments, paymentSnapshot,
   debtSummary, debtOrders, collectDebt, restoreDebt,

@@ -139,7 +139,11 @@ route('POST', '/api/products', ({ body }) => { const p = db.createProduct(body);
 route('PUT', '/api/products/:id', ({ params, body }) => { const p = db.updateProduct(params.id, body); productSheet.mirror({ upsert: [p.id] }); return p; });
 route('DELETE', '/api/products/:id', ({ params }) => { db.deleteProducts([params.id]); productSheet.mirror({ remove: [Number(params.id)] }); return { ok: true }; });
 // Gộp sản phẩm trùng tên: giữ một, bỏ các sản phẩm còn lại (đơn hàng cũ chuyển sang sản phẩm giữ lại).
-route('POST', '/api/products/merge', ({ body }) => { const r = db.mergeProducts(body.keep, body.remove); productSheet.mirror({ upsert: [r.product.id], remove: r.removed }); return r; });
+route('POST', '/api/products/merge', ({ body }) => {
+  const { snap, ...r } = db.mergeProducts(body.keep, body.remove);
+  productSheet.mirror({ upsert: [r.product.id], remove: r.removed });
+  return { ...r, undo: offerUndo('Gộp sản phẩm', () => { const x = db.restoreMerge(snap); productSheet.mirror({ upsert: x.restored }); return x; }) };
+});
 route('POST', '/api/products/usage', ({ body }) => db.productUsage(body.ids));
 route('POST', '/api/products/delete', ({ body }) => {
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number);
