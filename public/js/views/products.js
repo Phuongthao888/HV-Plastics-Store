@@ -1,5 +1,5 @@
 // Quản lý sản phẩm: bảng cột động, sửa giá/thông tin trực tiếp, điều chỉnh tồn kho, nhập/xuất Excel, quản lý cột.
-import { $, $$, esc, norm, fmtNum, fmtMoney, fmtDate, parseNum, toast, modal, confirmBox, moneyInput, download, debounce } from '../utils.js';
+import { $, $$, esc, norm, fmtNum, fmtMoney, fmtDate, parseNum, toast, undoToast, modal, confirmBox, moneyInput, download, debounce } from '../utils.js';
 import { api } from '../api.js';
 import { store, ROLE_LABELS } from '../store.js';
 import { openImport } from './importer.js';
@@ -70,9 +70,10 @@ async function confirmSheetRemoved(list) {
 }
 
 // ---------- sản phẩm trùng tên ----------
-// Đồ nhựa dùng một lần thường chỉ khác định lượng (100ml, 1kg…) nên tên phải khác nhau; trùng hẳn tên
-// (không phân biệt dấu, hoa thường, khoảng trắng) thì nghi là nhập trùng.
-const dupKey = (p) => norm(store.name(p)).replace(/\s+/g, '');
+// Đồ nhựa dùng một lần thường chỉ khác định lượng (100ml, 1kg…) hoặc ĐVT (cây, bao…): chỉ khi trùng hẳn
+// cả tên lẫn ĐVT (không phân biệt dấu, hoa thường, khoảng trắng) mới nghi là nhập trùng.
+const squash = (v) => norm(v).replace(/\s+/g, '');
+const dupKey = (p) => { const n = squash(store.name(p)); return n ? `${n}|${squash(store.value(p, 'unit'))}` : ''; };
 function dupOk() {
   try { return new Set(JSON.parse(store.settings.dup_ok || '[]')); } catch { return new Set(); }
 }
@@ -107,8 +108,8 @@ async function openDupGroup(key) {
   // Mặc định giữ sản phẩm bán nhiều nhất (cùng số thì sản phẩm tạo trước).
   const keep0 = [...list].sort((a, b) => (usage[b.id]?.orders || 0) - (usage[a.id]?.orders || 0) || a.id - b.id)[0].id;
   const body = document.createElement('div');
-  body.innerHTML = `<p class="small muted" style="margin-top:0">${list.length} sản phẩm cùng tên. Nếu là <b>một sản phẩm nhập trùng</b>: chọn sản phẩm <b>giữ lại</b>, các sản phẩm được đánh dấu “Bỏ” sẽ bị xóa và đơn hàng cũ của chúng chuyển sang sản phẩm giữ lại.
-      Nếu là <b>các sản phẩm khác nhau</b> (khác ĐVT, định lượng…) thì bấm “Sản phẩm khác nhau”.</p>
+  body.innerHTML = `<p class="small muted" style="margin-top:0">${list.length} sản phẩm cùng tên và cùng ĐVT. Nếu là <b>một sản phẩm nhập trùng</b>: chọn sản phẩm <b>giữ lại</b>, các sản phẩm được đánh dấu “Bỏ” sẽ bị xóa và đơn hàng cũ của chúng chuyển sang sản phẩm giữ lại.
+      Nếu là <b>các sản phẩm khác nhau</b> thì bấm “Sản phẩm khác nhau”. Lỡ gộp nhầm thì bấm “Hoàn tác” ngay sau đó.</p>
     <div class="table-wrap"><table class="table dup-table"><thead><tr><th>Giữ lại</th><th>Bỏ</th>${show.map((c) => `<th class="${c.type === 'REAL' ? 'num' : ''}">${esc(c.label)}</th>`).join('')}<th>Đã bán</th></tr></thead>
     <tbody>${list.map((p) => `<tr data-id="${p.id}">
       <td><input type="radio" name="keep" value="${p.id}"${p.id === keep0 ? ' checked' : ''} aria-label="Giữ lại"></td>
@@ -131,7 +132,7 @@ async function openDupGroup(key) {
   };
   body.onchange = sync;
   const dlg = modal({
-    title: `Sản phẩm trùng tên: ${store.name(list[0])}`,
+    title: `Sản phẩm trùng tên và ĐVT: ${store.name(list[0])}`,
     body,
     wide: true,
     actions: [
@@ -146,11 +147,14 @@ async function openDupGroup(key) {
         const keep = Number($('input[name=keep]:checked', back).value);
         const remove = $$('[data-drop]:checked', back).map((cb) => Number(cb.value));
         if (!remove.length) { toast('Chưa chọn sản phẩm nào để bỏ', 'error'); return false; }
-        await api.post('/api/products/merge', { keep, remove });
+        const r = await api.post('/api/products/merge', { keep, remove });
         await store.reloadProducts();
         state.selected.clear();
         renderTable();
-        toast(`Đã gộp: giữ “${store.name(store.products.find((p) => p.id === keep) || list[0])}”, bỏ ${remove.length} sản phẩm trùng`);
+        undoToast(`Đã gộp: giữ “${store.name(store.products.find((p) => p.id === keep) || list[0])}”, bỏ ${remove.length} sản phẩm trùng`, r.undo, async () => {
+          await store.reloadProducts();
+          if (root?.isConnected) renderTable();
+        });
       } },
     ],
   });
@@ -319,7 +323,7 @@ function renderTable() {
   if (!groups.size && state.dupOnly) state.dupOnly = false;
   bar.classList.toggle('hidden', !groups.size);
   bar.innerHTML = groups.size ? `<svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-    <span class="grow">Có <b>${groups.size}</b> nhóm sản phẩm trùng tên (${dupOf.size} sản phẩm, tô vàng). Bấm “Trùng tên” ở từng dòng để chọn sản phẩm giữ lại hoặc xác nhận là sản phẩm khác nhau.</span>
+    <span class="grow">Có <b>${groups.size}</b> nhóm sản phẩm trùng cả tên và ĐVT (${dupOf.size} sản phẩm, tô vàng). Bấm “Trùng tên” ở từng dòng để chọn sản phẩm giữ lại hoặc xác nhận là sản phẩm khác nhau.</span>
     <button class="btn btn-sm" type="button" data-dup-only>${state.dupOnly ? 'Xem tất cả' : 'Chỉ xem sản phẩm trùng'}</button>` : '';
   bar.onclick = (e) => { if (e.target.closest('[data-dup-only]')) { state.dupOnly = !state.dupOnly; state.limit = PAGE; renderTable(); } };
   const nameCol = store.col('name');
@@ -349,7 +353,7 @@ function renderTable() {
         }
         const text = c.type === 'REAL' ? (c.col === priceCol ? (v === null || v === undefined ? '' : fmtMoney(v)) : fmtNum(v)) : esc(v ?? '');
         const dup = c.col === nameCol && dupOf.get(p.id);
-        return `<td class="${c.type === 'REAL' ? 'num' : ''}"><span class="${store.isOwner ? 'cell-edit' : ''}" data-col="${c.col}"${store.isOwner ? ' title="Bấm để sửa"' : ''}>${text || '<span class="muted">—</span>'}</span>${dup ? ` <button type="button" class="badge badge-warn dup-badge" data-dup="${esc(dup.key)}" title="Có ${dup.n} sản phẩm cùng tên: bấm để xử lý">Trùng tên (${dup.n})</button>` : ''}</td>`;
+        return `<td class="${c.type === 'REAL' ? 'num' : ''}"><span class="${store.isOwner ? 'cell-edit' : ''}" data-col="${c.col}"${store.isOwner ? ' title="Bấm để sửa"' : ''}>${text || '<span class="muted">—</span>'}</span>${dup ? ` <button type="button" class="badge badge-warn dup-badge" data-dup="${esc(dup.key)}" title="Có ${dup.n} sản phẩm cùng tên và ĐVT: bấm để xử lý">Trùng tên (${dup.n})</button>` : ''}</td>`;
       }).join('')}
       <td class="actions">
         <button class="btn btn-sm btn-ghost btn-icon owner-only" data-edit title="Sửa"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></button>
