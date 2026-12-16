@@ -529,7 +529,10 @@ function openForm(p) {
         label: p ? 'Lưu thay đổi' : 'Thêm sản phẩm', cls: 'btn-primary', onClick: async () => {
           const values = {};
           for (const c of store.columns) {
-            const raw = body.elements[c.col].value.trim();
+            // Cột không có ô trong form (vd Tồn kho khi tắt theo dõi tồn): giữ nguyên, không gửi.
+            const input = body.elements[c.col];
+            if (!input) continue;
+            const raw = input.value.trim();
             if (c.type === 'REAL' && raw !== '') {
               const n = parseNum(raw);
               if (Number.isNaN(n)) throw new Error(`“${c.label}” phải là số`);
