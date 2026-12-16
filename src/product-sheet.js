@@ -43,10 +43,8 @@ const HELP = [
   ['HƯỚNG DẪN NHẬP SẢN PHẨM'],
   [''],
   ['1. Sửa sản phẩm có sẵn: sửa trực tiếp ô cần đổi ở tab "Sản phẩm" (tên, ĐVT, giá…).'],
-  ['2. Thêm sản phẩm mới: điền vào dòng trống (cuối bảng hoặc chèn giữa đều được).'],
-  ['3. Cột ID là số thứ tự: đánh lại (1, 2, 3…) thoải mái, app nhận ra sản phẩm theo Tên + ĐVT và đổi số theo Sheet.'],
-  ['   Dòng mới có thể để trống ID, app tự điền số. Mỗi số chỉ dùng cho một dòng.'],
-  ['   Lưu ý: không vừa đổi tên / ĐVT vừa đánh lại ID của cùng một dòng trong một lần (app sẽ hiểu là sản phẩm mới).'],
+  ['2. Thêm sản phẩm mới: điền vào dòng trống cuối bảng, ĐỂ TRỐNG cột ID.'],
+  ['3. Không sửa / không xóa số ở cột ID: app dùng số này để biết dòng là sản phẩm nào.'],
   ['4. Giá chỉ nhập số, vd 46000 (không cần chữ "đ").'],
   ['5. Điền xong: vào app › Sản phẩm › bấm "Cập nhật từ Sheet" để đưa vào app.'],
   ['6. Xóa sản phẩm: xóa cả dòng trên Sheet; khi bấm "Cập nhật từ Sheet" app sẽ hỏi rồi xóa sản phẩm đó trong app.'],
@@ -84,7 +82,7 @@ async function push(id = currentId()) {
   await api(id, 'POST', ':batchUpdate', {
     requests: [
       { updateSheetProperties: { properties: { sheetId: tab.sheetId, gridProperties: { frozenRowCount: 1 } }, fields: 'gridProperties.frozenRowCount' } },
-      // Tiêu đề in đậm, nền xám; cột ID (số thứ tự) nền xám nhạt.
+      // Tiêu đề in đậm, nền xám; cột ID nền xám nhạt để nhắc không sửa.
       { repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: ncol },
         cell: { userEnteredFormat: { textFormat: { bold: true }, backgroundColor: { red: 0.85, green: 0.92, blue: 0.85 } } }, fields: 'userEnteredFormat(textFormat,backgroundColor)' } },
       { repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 },
@@ -92,7 +90,7 @@ async function push(id = currentId()) {
       ...(priceIdx >= 0 ? [{ repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 1, startColumnIndex: priceIdx + 1, endColumnIndex: priceIdx + 2 },
         cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '#,##0' } } }, fields: 'userEnteredFormat.numberFormat' } }] : []),
       { updateCells: { range: { sheetId: tab.sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 },
-        rows: [{ values: [{ note: 'Số thứ tự sản phẩm. Có thể đánh lại 1, 2, 3… (mỗi số một dòng). Dòng mới để trống thì app tự điền.' }] }], fields: 'note' } },
+        rows: [{ values: [{ note: 'Mã nội bộ của app. Không sửa. Dòng thêm mới thì để trống ô này.' }] }], fields: 'note' } },
       { autoResizeDimensions: { dimensions: { sheetId: tab.sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: ncol } } },
       { repeatCell: { range: { sheetId: help.sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 },
         cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 13 } } }, fields: 'userEnteredFormat.textFormat' } },
@@ -185,12 +183,10 @@ async function pull() {
   needSetup(id);
   await queue; // chờ các thay đổi từ app ghi xong lên Sheet
   const { tab, values } = await readTab(id);
-  const { newIds, idColumn, seen, dupLines, moved, ...stats } = db.syncProductsFromSheet(values);
+  const { newIds, idColumn, seen, ...stats } = db.syncProductsFromSheet(values);
   // Sản phẩm từng có trên Sheet mà nay không còn dòng = người dùng đã xóa dòng: hỏi trước khi xóa trong app.
   // Sản phẩm chưa từng lên Sheet (thêm trong app lúc Sheet lỗi) thì thêm vào cuối Sheet.
-  // ID trong app vừa đổi theo số trên Sheet: đổi luôn danh sách sản phẩm đã có trên Sheet.
-  const map = new Map(moved);
-  const known = new Set([...getKnown()].map((pid) => map.get(pid) || pid));
+  const known = getKnown();
   const onSheet = new Set(seen);
   const removed = [];
   const appOnly = [];
@@ -209,20 +205,10 @@ async function pull() {
       });
     } catch (e) { pushError = e.message; }
   }
-  // Dòng trùng hệt một dòng phía trên (cùng Tên + ĐVT, cùng thông tin): xóa bớt, từ dưới lên để số dòng không lệch.
-  let dupRemoved = 0;
-  if (dupLines.length) {
-    try {
-      await api(id, 'POST', ':batchUpdate', {
-        requests: [...dupLines].sort((a, b) => b - a).map((line) => ({ deleteDimension: { range: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: line - 1, endIndex: line } } })),
-      });
-      dupRemoved = dupLines.length;
-    } catch (e) { pushError = pushError || e.message; }
-  }
   if (appOnly.length) await mirror({ upsert: appOnly });
   if (state.lastError) pushError = pushError || state.lastError;
   const nameOf = (p) => { const c = db.roleColumn('name'); return c ? p[c.col] : `#${p.id}`; };
-  return { ...stats, pushError, dupRemoved, appended: appOnly.length, removed: removed.map((pid) => ({ id: pid, name: nameOf(db.getProduct(pid)) })) };
+  return { ...stats, pushError, appended: appOnly.length, removed: removed.map((pid) => ({ id: pid, name: nameOf(db.getProduct(pid)) })) };
 }
 
 /** Sau khi người dùng xác nhận: xóa trong app các sản phẩm đã bị xóa dòng trên Sheet, hoặc giữ lại (ghi lại lên Sheet). */

@@ -38,12 +38,9 @@ async function pullSheet(btn) {
     const r = await api.post('/api/product-sheet/pull', {});
     await store.reloadProducts();
     render(root);
-    const parts = [r.inserted && `thêm ${r.inserted}`, r.updated && `sửa ${r.updated}`, r.renumbered && `đổi số ID ${r.renumbered}`].filter(Boolean);
+    const parts = [r.inserted && `thêm ${r.inserted}`, r.updated && `sửa ${r.updated}`].filter(Boolean);
     toast(parts.length ? `Đã cập nhật từ Sheet: ${parts.join(', ')} sản phẩm` : 'Sheet không có thay đổi mới');
-    const info = [];
-    if (r.dupRemoved) info.push(`Đã xóa ${r.dupRemoved} dòng trùng hệt nhau trên Sheet (cùng Tên, ĐVT, giá…)`);
-    if (r.relinked) info.push(`Đã nối lại ${r.relinked} dòng hóa đơn / phiếu nhập cũ về đúng sản phẩm theo Tên + ĐVT`);
-    const notes = [...info, ...(r.problems || [])];
+    const notes = [...(r.problems || [])];
     if (r.ignored?.length) notes.push(`Cột không có trong app nên bỏ qua: ${r.ignored.join(', ')}`);
     if (r.pushError) notes.push(`Chưa ghi lại được Sheet: ${r.pushError}`);
     if (r.removed?.length) await confirmSheetRemoved(r.removed);
