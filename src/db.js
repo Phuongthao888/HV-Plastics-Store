@@ -612,10 +612,60 @@ function productSheetValues() {
   return { header: [SHEET_ID_HEADER, ...cols.map((c) => c.label)], rows, roles: cols.map((c) => c.role) };
 }
 
+/** Khóa nhận dạng sản phẩm: Tên + ĐVT, không phân biệt dấu, hoa thường, khoảng trắng. */
+function productKey(name, unit) {
+  const n = normLabel(name ?? '').replace(/\s+/g, '');
+  return n ? `${n}|${normLabel(unit ?? '').replace(/\s+/g, '')}` : '';
+}
+
+/** Đổi ID sản phẩm (và mọi dòng tham chiếu). moves: [[cũ, mới]]; các ID mới phải đang trống sau khi dời. */
+function renumberProducts(moves) {
+  if (!moves.length) return;
+  const upd = db.prepare('UPDATE products SET id = ? WHERE id = ?');
+  const refs = REF_TABLES.map((t) => db.prepare(`UPDATE ${t} SET product_id = ? WHERE product_id = ?`));
+  const step = (from, to) => { upd.run(to, from); for (const r of refs) r.run(to, from); };
+  // Hai bước qua ID âm tạm để không đụng nhau khi đổi chéo (5 → 7, 7 → 5).
+  for (const [from] of moves) step(from, -from);
+  for (const [from, to] of moves) step(-from, to);
+}
+
+/**
+ * Liên kết lại dòng hóa đơn / phiếu nhập với sản phẩm theo Tên + ĐVT đã lưu trên chính dòng đó,
+ * khi sản phẩm đang liên kết không còn đúng tên + ĐVT mà có sản phẩm khác khớp hẳn. Trả về số dòng đã sửa.
+ */
+function relinkItems() {
+  const nameCol = roleColumn('name');
+  const unitCol = roleColumn('unit');
+  if (!nameCol) return 0;
+  const keyOf = new Map();
+  const byKey = new Map();
+  for (const p of db.prepare(`SELECT id, ${qid(nameCol.col)} AS n${unitCol ? `, ${qid(unitCol.col)} AS u` : ''} FROM products ORDER BY id`).all()) {
+    const k = productKey(p.n, p.u);
+    keyOf.set(p.id, k);
+    if (k && !byKey.has(k)) byKey.set(k, p.id);
+  }
+  let n = 0;
+  for (const t of ['order_items', 'stock_receipt_items']) {
+    const st = db.prepare(`UPDATE ${t} SET product_id = ? WHERE id = ?`);
+    for (const it of db.prepare(`SELECT id, product_id, name, unit FROM ${t} WHERE product_id IS NOT NULL`).all()) {
+      const k = productKey(it.name, it.unit);
+      if (!k || keyOf.get(it.product_id) === k) continue;
+      const to = byKey.get(k);
+      if (to && to !== it.product_id) { st.run(to, it.id); n++; }
+    }
+  }
+  return n;
+}
+
 /**
  * Nhập từ Sheet: values là các dòng đọc được (dòng đầu là tiêu đề).
- * Cập nhật sản phẩm theo ID (chỉ các ô khác với dữ liệu hiện tại), dòng không có ID thì thêm mới
- * (hoặc khớp theo Mã SP nếu có). Không xóa sản phẩm vắng mặt trên Sheet.
+ * Sản phẩm được nhận ra theo Tên + ĐVT (cột ID chỉ là số thứ tự người dùng tự đánh, đánh lại tùy ý):
+ *  1. ID trên dòng là sản phẩm có cùng Tên + ĐVT → đúng sản phẩm đó.
+ *  2. Không thì sản phẩm có cùng Tên + ĐVT (ID trên Sheet đã được đánh lại).
+ *  3. Không thì sản phẩm mang ID đó, nếu tên + ĐVT cũ của nó không còn dòng nào (dòng đã sửa tên / ĐVT).
+ *  4. Không thì theo Mã SP; còn lại là sản phẩm mới.
+ * Sau đó ID trong app đổi theo số trên Sheet (đơn hàng, phiếu nhập đi theo). Dòng thứ hai trở đi cùng Tên + ĐVT:
+ * giống hệt dòng đầu thì xóa khỏi Sheet (dupLines), khác thì bỏ qua và báo lại. Không xóa sản phẩm vắng mặt trên Sheet.
  */
 function syncProductsFromSheet(values) {
   if (!Array.isArray(values) || !values.length) throw httpError(400, 'Sheet sản phẩm đang trống: chưa có dòng tiêu đề');
@@ -631,19 +681,33 @@ function syncProductsFromSheet(values) {
   });
   if (!mapped.length) throw httpError(400, 'Dòng tiêu đề trên Sheet không khớp cột sản phẩm nào (Tên sản phẩm, ĐVT, Giá bán…)');
   const nameCol = mapped.find((c) => c.role === 'name');
+  const unitCol = mapped.find((c) => c.role === 'unit');
   const skuCol = mapped.find((c) => c.role === 'sku');
+  const pName = roleColumn('name');
+  const pUnit = roleColumn('unit');
   const same = (a, b) => {
     if ((a === null || a === undefined || a === '') && (b === null || b === undefined || b === '')) return true;
     if (typeof a === 'number' || typeof b === 'number') return Number(a) === Number(b);
     return String(a).trim() === String(b).trim();
   };
+  const keyOfVals = (vals) => (nameCol ? productKey(vals[nameCol.col], unitCol ? vals[unitCol.col] : '') : '');
+  const keyOfProduct = (p) => (p && pName ? productKey(p[pName.col], pUnit ? p[pUnit.col] : '') : '');
 
   return transaction(() => {
-    const stats = { inserted: 0, updated: 0, unchanged: 0, skipped: 0, missing: 0, ignored, problems: [], newIds: [], idColumn: idIdx, seen: [] };
+    const stats = { inserted: 0, updated: 0, unchanged: 0, skipped: 0, missing: 0, renumbered: 0, relinked: 0, ignored, problems: [], newIds: [], dupLines: [], moved: [], idColumn: idIdx, seen: [] };
     const seen = new Set(); // sản phẩm còn dòng trên Sheet (kể cả dòng đang lỗi): không coi là đã xóa
-    const skuIndex = new Map();
-    if (skuCol) for (const p of db.prepare(`SELECT id, ${qid(skuCol.col)} AS k FROM products`).all()) if (p.k) skuIndex.set(normLabel(p.k), p.id);
+    const products = new Map(db.prepare('SELECT * FROM products').all().map((p) => [p.id, p]));
+    const byKey = new Map();
+    for (const p of [...products.values()].sort((a, b) => a.id - b.id)) {
+      const k = keyOfProduct(p);
+      if (!k) continue;
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(p.id);
+    }
 
+    // 1. Đọc các dòng hợp lệ.
+    const rows = [];
+    const firstOfKey = new Map();
     values.slice(1).forEach((row, r) => {
       const line = r + 2; // số dòng trên Sheet
       if (!Array.isArray(row)) return;
@@ -654,37 +718,127 @@ function syncProductsFromSheet(values) {
         vals[c.col] = v;
         if (v !== null) any = true;
       }
-      const rawId = idIdx >= 0 ? String(row[idIdx] ?? '').trim() : '';
-      if (rawId && Number(rawId) > 0 && getProduct(Number(rawId))) seen.add(Number(rawId));
+      const rawText = idIdx >= 0 ? String(row[idIdx] ?? '').trim() : '';
+      const rawId = /^\d+$/.test(rawText) && Number(rawText) > 0 ? Number(rawText) : null;
       if (!any) return; // dòng trống
-      if (nameCol && vals[nameCol.col] === null) { stats.skipped++; stats.problems.push(`Dòng ${line}: thiếu tên sản phẩm`); return; }
+      const errRow = () => { if (rawId && products.has(rawId)) seen.add(rawId); stats.skipped++; };
+      if (nameCol && vals[nameCol.col] === null) { errRow(); stats.problems.push(`Dòng ${line}: thiếu tên sản phẩm`); return; }
       const bad = mapped.find((c) => c.type === 'REAL' && typeof vals[c.col] === 'string');
-      if (bad) { stats.skipped++; stats.problems.push(`Dòng ${line}: "${bad.label}" = "${vals[bad.col]}" không phải số (chỉ nhập số, vd 46000), bỏ qua dòng này`); return; }
-
-      let id = rawId ? Number(rawId) : null;
-      if (rawId && !(id > 0 && getProduct(id))) { stats.missing++; stats.problems.push(`Dòng ${line}: ID ${rawId} không còn trong danh sách (đã xóa?), bỏ qua`); return; }
-      if (!id && skuCol && vals[skuCol.col]) {
-        id = skuIndex.get(normLabel(vals[skuCol.col])) || null;
-        if (id) { stats.newIds.push({ line, id }); seen.add(id); } // dòng khớp Mã SP: điền ID để lần sau khớp chắc chắn
+      if (bad) { errRow(); stats.problems.push(`Dòng ${line}: "${bad.label}" = "${vals[bad.col]}" không phải số (chỉ nhập số, vd 46000), bỏ qua dòng này`); return; }
+      const key = keyOfVals(vals);
+      const first = key ? firstOfKey.get(key) : null;
+      if (first) {
+        // Cùng Tên + ĐVT với một dòng phía trên: giống hệt thì xóa bớt, khác thì để người dùng tự xem.
+        if (mapped.every((c) => same(first.vals[c.col], vals[c.col]))) stats.dupLines.push(line);
+        else { stats.skipped++; stats.problems.push(`Dòng ${line}: trùng tên và ĐVT với dòng ${first.line} nhưng khác thông tin, bỏ qua (sửa tên / ĐVT hoặc xóa dòng thừa)`); }
+        return;
       }
+      const item = { line, rawId, rawText, vals, key, pid: null };
+      if (key) firstOfKey.set(key, item);
+      rows.push(item);
+    });
 
-      if (id) {
-        const cur = getProduct(id);
+    // 2. Khớp dòng với sản phẩm.
+    const claimed = new Set();
+    const claim = (item, pid) => { item.pid = pid; claimed.add(pid); };
+    for (const it of rows) {
+      if (it.rawId && products.has(it.rawId) && keyOfProduct(products.get(it.rawId)) === it.key) claim(it, it.rawId);
+    }
+    for (const it of rows) {
+      if (it.pid || !it.key) continue;
+      const pid = (byKey.get(it.key) || []).find((id) => !claimed.has(id));
+      if (pid) claim(it, pid);
+    }
+    for (const it of rows) {
+      if (it.pid || !it.rawId || !products.has(it.rawId) || claimed.has(it.rawId)) continue;
+      const oldKey = keyOfProduct(products.get(it.rawId));
+      if (!oldKey || !firstOfKey.has(oldKey)) claim(it, it.rawId);
+    }
+    if (skuCol) {
+      const bySku = new Map();
+      for (const p of products.values()) if (p[skuCol.col] && !claimed.has(p.id)) bySku.set(normLabel(p[skuCol.col]), p.id);
+      for (const it of rows) {
+        if (it.pid || !it.vals[skuCol.col]) continue;
+        const pid = bySku.get(normLabel(it.vals[skuCol.col]));
+        if (pid && !claimed.has(pid)) claim(it, pid);
+      }
+    }
+
+    // 3. ID mong muốn = số trên Sheet (bỏ qua số bị trùng giữa các dòng).
+    const count = new Map();
+    for (const it of rows) if (it.rawId) count.set(it.rawId, (count.get(it.rawId) || 0) + 1);
+    const dupIds = [...count].filter(([, n]) => n > 1).map(([id]) => id);
+    if (dupIds.length) stats.problems.push(`ID bị trùng trên nhiều dòng: ${dupIds.slice(0, 10).join(', ')}${dupIds.length > 10 ? '…' : ''}. App đã tự đổi số cho các dòng sau`);
+    for (const it of rows) it.want = it.rawId && count.get(it.rawId) === 1 ? it.rawId : null;
+
+    // 4. Đổi ID trong app theo Sheet. Sản phẩm đang giữ một số được dòng khác cần thì dời sang số mới.
+    let next = Math.max(0, ...products.keys(), ...rows.map((it) => it.want || 0)) + 1;
+    const wanted = new Set(rows.filter((it) => it.want).map((it) => it.want));
+    const moves = [];
+    const movedFrom = new Set();
+    for (const it of rows) if (it.pid && it.want && it.want !== it.pid) { moves.push([it.pid, it.want]); movedFrom.add(it.pid); }
+    const taken = new Map(rows.filter((it) => it.pid).map((it) => [it.pid, it]));
+    for (const pid of products.keys()) {
+      // Đang chiếm một số mà dòng khác muốn, và bản thân không dời đi: dời sang số mới.
+      if (!wanted.has(pid) || movedFrom.has(pid)) continue;
+      const it = taken.get(pid);
+      if (it && it.want === pid) continue; // đúng chỗ rồi
+      moves.push([pid, next]);
+      if (it) it.forceId = next;
+      next++;
+    }
+    renumberProducts(moves);
+    const mapId = new Map(moves);
+    stats.moved = moves;
+    stats.renumbered = moves.length;
+    for (const it of rows) if (it.pid) it.pid = it.forceId || mapId.get(it.pid) || it.pid;
+
+    // 5. Ghi thay đổi, thêm sản phẩm mới (giữ đúng số trên Sheet nếu số đó còn trống).
+    const has = db.prepare('SELECT 1 FROM products WHERE id = ?');
+    for (const it of rows) {
+      if (it.pid) {
+        const cur = getProduct(it.pid);
         const patch = {};
-        for (const c of mapped) if (!same(cur[c.col], vals[c.col])) patch[c.col] = vals[c.col];
-        if (Object.keys(patch).length) { patchProduct(id, patch); stats.updated++; } else stats.unchanged++;
+        for (const c of mapped) if (!same(cur[c.col], it.vals[c.col])) patch[c.col] = it.vals[c.col];
+        if (Object.keys(patch).length) { patchProduct(it.pid, patch); stats.updated++; } else stats.unchanged++;
       } else {
-        const newId = insertProduct(Object.fromEntries(Object.entries(vals).filter(([, v]) => v !== null)));
-        if (skuCol && vals[skuCol.col]) skuIndex.set(normLabel(vals[skuCol.col]), newId);
-        stats.newIds.push({ line, id: newId });
-        seen.add(newId);
+        const vals = Object.fromEntries(Object.entries(it.vals).filter(([, v]) => v !== null));
+        if (it.want && !has.get(it.want)) {
+          const keys = Object.keys(vals);
+          const t = now();
+          db.prepare(`INSERT INTO products (id, created_at, updated_at${keys.map((k) => ', ' + qid(k)).join('')}) VALUES (?, ?, ?${keys.map(() => ', ?').join('')})`)
+            .run(it.want, t, t, ...keys.map((k) => vals[k]));
+          it.pid = it.want;
+        } else {
+          it.pid = insertProduct(vals);
+        }
         stats.inserted++;
       }
-    });
+      seen.add(it.pid);
+      if (it.pid !== it.rawId) stats.newIds.push({ line: it.line, id: it.pid }); // điền / sửa lại ô ID trên Sheet
+    }
+
+    // 6. Đơn hàng cũ trỏ nhầm sản phẩm (do đánh lại ID trước đây): nối lại theo Tên + ĐVT trên đơn.
+    stats.relinked = relinkItems();
+    if (moves.length) remapDupOk(mapId);
+
     if (stats.problems.length > 20) stats.problems = [...stats.problems.slice(0, 20), `… và ${stats.problems.length - 20} lỗi khác`];
     stats.seen = [...seen];
     return stats;
   });
+}
+
+/** Danh sách "sản phẩm khác nhau" (dup_ok) lưu ID: đổi theo ID mới. */
+function remapDupOk(mapId) {
+  let list;
+  try { list = JSON.parse(getSettings().dup_ok || '[]'); } catch { return; }
+  const next = list.map((sig) => {
+    const i = sig.lastIndexOf('|');
+    const ids = sig.slice(i + 1).split(',').map(Number).map((id) => mapId.get(id) || id).sort((a, b) => a - b);
+    return `${sig.slice(0, i)}|${ids.join(',')}`;
+  });
+  // Đang trong transaction của lần đồng bộ: ghi thẳng, không qua saveSettings (tự mở transaction).
+  db.prepare("INSERT INTO settings (key, value) VALUES ('dup_ok', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
 }
 
 // ---------- mã QR ngân hàng ----------
