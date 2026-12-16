@@ -24,7 +24,7 @@ function currentId() {
 
 function info() {
   const id = currentId();
-  return { url: id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : null, email: sheets.serviceEmail() };
+  return { url: id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : null, email: sheets.serviceEmail(), error: state.lastError };
 }
 
 function needSetup(id) {
@@ -47,7 +47,8 @@ const HELP = [
   ['3. Không sửa / không xóa số ở cột ID: app dùng số này để biết dòng là sản phẩm nào.'],
   ['4. Giá chỉ nhập số, vd 46000 (không cần chữ "đ").'],
   ['5. Điền xong: vào app › Sản phẩm › bấm "Cập nhật từ Sheet" để đưa vào app.'],
-  ['6. Xóa dòng trên Sheet KHÔNG xóa sản phẩm trong app: muốn xóa thì xóa trong app.'],
+  ['6. Xóa sản phẩm: xóa cả dòng trên Sheet; khi bấm "Cập nhật từ Sheet" app sẽ hỏi rồi xóa sản phẩm đó trong app.'],
+  ['   Thêm / sửa / xóa sản phẩm ngay trong app thì Sheet cũng tự cập nhật theo.'],
   ['7. Tồn kho không có trên Sheet: nhập / kiểm kê tồn trong app.'],
   ['8. Không đổi tên dòng tiêu đề (dòng 1); muốn thêm cột mới thì tạo cột trong app (Quản lý cột) rồi bấm "Ghi lên Sheet".'],
 ];
@@ -95,7 +96,82 @@ async function push(id = currentId()) {
         cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 13 } } }, fields: 'userEnteredFormat.textFormat' } },
     ],
   });
+  setKnown(rows.map((r) => r[0]));
   return { ...info(), count: rows.length, pushedAt: db.now() };
+}
+
+// ---------- sản phẩm đang có trên Sheet ----------
+function getKnown() {
+  return new Set(String(db.getSettings().product_sheet_ids || '').split(',').map(Number).filter((n) => n > 0));
+}
+function setKnown(ids) {
+  db.saveSettings({ product_sheet_ids: [...new Set([...ids].map(Number).filter((n) => n > 0))].sort((a, b) => a - b).join(',') });
+}
+
+/** Đọc tab sản phẩm: tiêu đề, vị trí cột ID và dòng của từng ID. */
+async function readTab(id) {
+  const { tabs } = await tabsOf(id);
+  const tab = tabs.find((t) => t.title === TAB) || tabs.slice().sort((a, b) => a.index - b.index)[0];
+  const r = await api(id, 'GET', `/values/${encodeURIComponent(a1(tab.title, 'A:ZZ'))}?valueRenderOption=UNFORMATTED_VALUE`);
+  const values = r.values || [];
+  const header = (values[0] || []).map((h) => String(h ?? '').trim());
+  const idIdx = header.findIndex((h) => ['id', 'ma he thong'].includes(norm(h)));
+  const rowOf = new Map();
+  values.forEach((row, i) => { if (i && idIdx >= 0 && Number(row[idIdx]) > 0) rowOf.set(Number(row[idIdx]), i + 1); });
+  return { tab, values, header, idIdx, rowOf };
+}
+
+const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Một sản phẩm thành một dòng theo đúng thứ tự cột tiêu đề trên Sheet. */
+function rowFor(p, header, idIdx) {
+  const byLabel = new Map(db.getColumns().filter((c) => c.role !== 'stock').map((c) => [norm(c.label), c]));
+  return header.map((h, i) => {
+    if (i === idIdx) return p.id;
+    const c = byLabel.get(norm(h));
+    const v = c ? p[c.col] : '';
+    return v === null || v === undefined ? '' : v;
+  });
+}
+
+/**
+ * Đưa thay đổi trong app lên Sheet: upsert = sản phẩm thêm / sửa (sửa đúng dòng, chưa có thì thêm cuối),
+ * remove = sản phẩm đã xóa (xóa hẳn dòng). Chạy nền, lần lượt từng việc để số dòng không lệch nhau.
+ */
+let queue = Promise.resolve();
+const state = { lastError: null };
+function mirror(change) {
+  const id = currentId();
+  if (!id || !sheets.serviceEmail()) return Promise.resolve();
+  queue = queue.then(() => applyMirror(id, change)).then(() => { state.lastError = null; }, (e) => {
+    state.lastError = e.message;
+    console.error('  Google Sheet sản phẩm:', e.message);
+  });
+  return queue;
+}
+
+async function applyMirror(id, { upsert = [], remove = [] }) {
+  const { tab, values, header, idIdx, rowOf } = await readTab(id);
+  if (idIdx < 0 || !header.length) return;
+  const data = [];
+  let end = values.length;
+  const known = getKnown();
+  for (const pid of upsert) {
+    const p = db.getProduct(pid);
+    if (!p) continue;
+    const line = rowOf.get(p.id) || ++end;
+    rowOf.set(p.id, line);
+    data.push({ range: a1(tab.title, `A${line}`), values: [rowFor(p, header, idIdx)] });
+    known.add(p.id);
+  }
+  if (data.length) await api(id, 'POST', '/values:batchUpdate', { valueInputOption: 'RAW', data });
+  const lines = remove.map((pid) => { known.delete(Number(pid)); return rowOf.get(Number(pid)); }).filter(Boolean).sort((a, b) => b - a);
+  if (lines.length) {
+    await api(id, 'POST', ':batchUpdate', {
+      requests: lines.map((line) => ({ deleteDimension: { range: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: line - 1, endIndex: line } } })),
+    });
+  }
+  setKnown(known);
 }
 
 /**
@@ -105,10 +181,20 @@ async function push(id = currentId()) {
 async function pull() {
   const id = currentId();
   needSetup(id);
-  const { tabs } = await tabsOf(id);
-  const tab = tabs.find((t) => t.title === TAB) || tabs.slice().sort((a, b) => a.index - b.index)[0];
-  const r = await api(id, 'GET', `/values/${encodeURIComponent(a1(tab.title, 'A:ZZ'))}?valueRenderOption=UNFORMATTED_VALUE`);
-  const { newIds, idColumn, ...stats } = db.syncProductsFromSheet(r.values || []);
+  await queue; // chờ các thay đổi từ app ghi xong lên Sheet
+  const { tab, values } = await readTab(id);
+  const { newIds, idColumn, seen, ...stats } = db.syncProductsFromSheet(values);
+  // Sản phẩm từng có trên Sheet mà nay không còn dòng = người dùng đã xóa dòng: hỏi trước khi xóa trong app.
+  // Sản phẩm chưa từng lên Sheet (thêm trong app lúc Sheet lỗi) thì thêm vào cuối Sheet.
+  const known = getKnown();
+  const onSheet = new Set(seen);
+  const removed = [];
+  const appOnly = [];
+  for (const p of db.listProducts()) {
+    if (onSheet.has(p.id)) continue;
+    if (known.has(p.id)) removed.push(p.id); else appOnly.push(p.id);
+  }
+  setKnown([...onSheet, ...removed]);
   let pushError = null;
   if (newIds.length && idColumn >= 0) {
     const col = colName(idColumn);
@@ -119,7 +205,25 @@ async function pull() {
       });
     } catch (e) { pushError = e.message; }
   }
-  return { ...stats, pushError };
+  if (appOnly.length) await mirror({ upsert: appOnly });
+  if (state.lastError) pushError = pushError || state.lastError;
+  const nameOf = (p) => { const c = db.roleColumn('name'); return c ? p[c.col] : `#${p.id}`; };
+  return { ...stats, pushError, appended: appOnly.length, removed: removed.map((pid) => ({ id: pid, name: nameOf(db.getProduct(pid)) })) };
+}
+
+/** Sau khi người dùng xác nhận: xóa trong app các sản phẩm đã bị xóa dòng trên Sheet, hoặc giữ lại (ghi lại lên Sheet). */
+async function resolveRemoved({ remove = [], keep = [] } = {}) {
+  const ids = (a) => (Array.isArray(a) ? a : []).map(Number).filter((n) => n > 0 && db.getProduct(n));
+  const del = ids(remove);
+  const back = ids(keep);
+  if (del.length) {
+    db.deleteProducts(del);
+    const known = getKnown();
+    for (const pid of del) known.delete(pid);
+    setKnown(known);
+  }
+  if (back.length) await mirror({ upsert: back });
+  return { deleted: del.length, kept: back.length, error: state.lastError };
 }
 
 /**
@@ -135,10 +239,10 @@ async function connect(url) {
   const { tabs } = await tabsOf(id); // báo lỗi quyền truy cập trước khi lưu link
   db.saveSettings({ product_sheet_url: `https://docs.google.com/spreadsheets/d/${id}/edit` });
   if (tabs.some((t) => t.title === TAB)) {
-    const v = await api(id, 'GET', `/values/${encodeURIComponent(a1(TAB, 'A1:A3'))}`);
-    if ((v.values || []).length > 1) return { ...info(), count: null, kept: true };
+    const t = await readTab(id);
+    if (t.values.length > 1) { setKnown(t.rowOf.keys()); return { ...info(), count: null, kept: true }; }
   }
   return push(id);
 }
 
-module.exports = { info, connect, push, pull, sheetIdFrom };
+module.exports = { info, connect, push, pull, resolveRemoved, mirror, sheetIdFrom };

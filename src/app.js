@@ -134,20 +134,29 @@ route('GET', '/api/sync', () => sheets.status());
 route('POST', '/api/sync', async () => { sheets.schedule(); await sheets.flush(); return sheets.status(); });
 
 route('GET', '/api/products', () => ({ columns: db.getColumns(), products: db.listProducts() }));
-route('POST', '/api/products', ({ body }) => db.createProduct(body));
-route('PUT', '/api/products/:id', ({ params, body }) => db.updateProduct(params.id, body));
-route('DELETE', '/api/products/:id', ({ params }) => { db.deleteProducts([params.id]); return { ok: true }; });
+// Thêm / sửa / xóa sản phẩm trong app: Google Sheet sản phẩm (nếu có) tự cập nhật theo, chạy nền.
+route('POST', '/api/products', ({ body }) => { const p = db.createProduct(body); productSheet.mirror({ upsert: [p.id] }); return p; });
+route('PUT', '/api/products/:id', ({ params, body }) => { const p = db.updateProduct(params.id, body); productSheet.mirror({ upsert: [p.id] }); return p; });
+route('DELETE', '/api/products/:id', ({ params }) => { db.deleteProducts([params.id]); productSheet.mirror({ remove: [Number(params.id)] }); return { ok: true }; });
+// Gộp sản phẩm trùng tên: giữ một, bỏ các sản phẩm còn lại (đơn hàng cũ chuyển sang sản phẩm giữ lại).
+route('POST', '/api/products/merge', ({ body }) => { const r = db.mergeProducts(body.keep, body.remove); productSheet.mirror({ upsert: [r.product.id], remove: r.removed }); return r; });
 route('POST', '/api/products/usage', ({ body }) => db.productUsage(body.ids));
-route('POST', '/api/products/delete', ({ body }) => { db.deleteProducts(Array.isArray(body.ids) ? body.ids : []); return { ok: true }; });
+route('POST', '/api/products/delete', ({ body }) => {
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number);
+  db.deleteProducts(ids);
+  productSheet.mirror({ remove: ids });
+  return { ok: true };
+});
 route('POST', '/api/products/:id/stock', ({ params, body }) => db.adjustStock(params.id, body));
 route('GET', '/api/products/:id/moves', ({ params }) => db.stockMoves(params.id));
-route('POST', '/api/products/import', ({ body }) => db.importProducts(body));
+route('POST', '/api/products/import', ({ body }) => { const r = db.importProducts(body); productSheet.mirror({ upsert: db.listProducts().map((p) => p.id) }); return r; });
 
 // Google Sheet sản phẩm: chủ cửa hàng nhập / sửa sản phẩm trên Sheet rồi bấm "Cập nhật từ Sheet".
 route('GET', '/api/product-sheet', () => productSheet.info());
 route('PUT', '/api/product-sheet', async ({ body }) => productSheet.connect(body.url));
 route('POST', '/api/product-sheet/push', async () => productSheet.push());
 route('POST', '/api/product-sheet/pull', async () => productSheet.pull());
+route('POST', '/api/product-sheet/removed', async ({ body }) => productSheet.resolveRemoved(body));
 
 route('GET', '/api/columns', () => db.getColumns());
 route('POST', '/api/columns', ({ body }) => { const col = db.addColumn(body.label, body.type, body.role); return db.getColumns().find((c) => c.col === col); });

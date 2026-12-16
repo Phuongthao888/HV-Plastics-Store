@@ -152,6 +152,8 @@ const DEFAULT_SETTINGS = {
   low_stock: '5',
   track_stock: '0', // mặc định không tính tồn kho (cửa hàng quản lý tồn ở nơi khác)
   product_sheet_url: '', // Google Sheet để nhập / sửa danh sách sản phẩm (Sản phẩm › Google Sheet)
+  product_sheet_ids: '', // ID các sản phẩm đang có trên Sheet (lần đồng bộ gần nhất): vắng trên Sheet = đã bị xóa dòng
+  dup_ok: '[]', // nhóm sản phẩm trùng tên đã xác nhận "khác nhau": ["tên|id1,id2", …]
 };
 
 // ---------- tiện ích ----------
@@ -374,6 +376,36 @@ function updateProduct(id, values) {
   });
 }
 
+/**
+ * Gộp sản phẩm trùng: giữ sản phẩm keep, xóa các sản phẩm remove. Đơn hàng, phiếu nhập, lịch sử kho
+ * của sản phẩm bị xóa chuyển sang sản phẩm giữ lại; tồn kho (nếu tính tồn) cộng dồn vào sản phẩm giữ lại.
+ */
+function mergeProducts(keep, remove) {
+  keep = Number(keep);
+  const ids = [...new Set((Array.isArray(remove) ? remove : []).map(Number))].filter((id) => id > 0 && id !== keep);
+  if (!getProduct(keep)) throw httpError(404, 'Không tìm thấy sản phẩm giữ lại');
+  if (!ids.length) throw httpError(400, 'Chưa chọn sản phẩm để bỏ');
+  for (const id of ids) if (!getProduct(id)) throw httpError(404, `Không tìm thấy sản phẩm #${id}`);
+  return transaction(() => {
+    const json = JSON.stringify(ids);
+    const stock = roleColumn('stock');
+    if (stock) {
+      const add = ids.reduce((s, id) => s + (Number(getProduct(id)[stock.col]) || 0), 0);
+      if (add) {
+        const balance = (Number(getProduct(keep)[stock.col]) || 0) + add;
+        db.prepare(`UPDATE products SET ${qid(stock.col)} = ? WHERE id = ?`).run(balance, keep);
+        logMove(keep, add, balance, 'Gộp sản phẩm trùng', null);
+      }
+    }
+    for (const t of ['order_items', 'stock_receipt_items', 'stock_moves']) {
+      db.prepare(`UPDATE ${t} SET product_id = ? WHERE product_id IN (SELECT value FROM json_each(?))`).run(keep, json);
+    }
+    const del = db.prepare('DELETE FROM products WHERE id = ?');
+    for (const id of ids) del.run(id);
+    return { product: getProduct(keep), removed: ids };
+  });
+}
+
 function deleteProducts(ids) {
   transaction(() => {
     const stmt = db.prepare('DELETE FROM products WHERE id = ?');
@@ -577,7 +609,8 @@ function syncProductsFromSheet(values) {
   };
 
   return transaction(() => {
-    const stats = { inserted: 0, updated: 0, unchanged: 0, skipped: 0, missing: 0, ignored, problems: [], newIds: [], idColumn: idIdx };
+    const stats = { inserted: 0, updated: 0, unchanged: 0, skipped: 0, missing: 0, ignored, problems: [], newIds: [], idColumn: idIdx, seen: [] };
+    const seen = new Set(); // sản phẩm còn dòng trên Sheet (kể cả dòng đang lỗi): không coi là đã xóa
     const skuIndex = new Map();
     if (skuCol) for (const p of db.prepare(`SELECT id, ${qid(skuCol.col)} AS k FROM products`).all()) if (p.k) skuIndex.set(normLabel(p.k), p.id);
 
@@ -592,6 +625,7 @@ function syncProductsFromSheet(values) {
         if (v !== null) any = true;
       }
       const rawId = idIdx >= 0 ? String(row[idIdx] ?? '').trim() : '';
+      if (rawId && Number(rawId) > 0 && getProduct(Number(rawId))) seen.add(Number(rawId));
       if (!any) return; // dòng trống
       if (nameCol && vals[nameCol.col] === null) { stats.skipped++; stats.problems.push(`Dòng ${line}: thiếu tên sản phẩm`); return; }
       const bad = mapped.find((c) => c.type === 'REAL' && typeof vals[c.col] === 'string');
@@ -601,7 +635,7 @@ function syncProductsFromSheet(values) {
       if (rawId && !(id > 0 && getProduct(id))) { stats.missing++; stats.problems.push(`Dòng ${line}: ID ${rawId} không còn trong danh sách (đã xóa?), bỏ qua`); return; }
       if (!id && skuCol && vals[skuCol.col]) {
         id = skuIndex.get(normLabel(vals[skuCol.col])) || null;
-        if (id) stats.newIds.push({ line, id }); // dòng khớp Mã SP: điền ID để lần sau khớp chắc chắn
+        if (id) { stats.newIds.push({ line, id }); seen.add(id); } // dòng khớp Mã SP: điền ID để lần sau khớp chắc chắn
       }
 
       if (id) {
@@ -613,10 +647,12 @@ function syncProductsFromSheet(values) {
         const newId = insertProduct(Object.fromEntries(Object.entries(vals).filter(([, v]) => v !== null)));
         if (skuCol && vals[skuCol.col]) skuIndex.set(normLabel(vals[skuCol.col]), newId);
         stats.newIds.push({ line, id: newId });
+        seen.add(newId);
         stats.inserted++;
       }
     });
     if (stats.problems.length > 20) stats.problems = [...stats.problems.slice(0, 20), `… và ${stats.problems.length - 20} lỗi khác`];
+    stats.seen = [...seen];
     return stats;
   });
 }
@@ -1677,7 +1713,7 @@ migrate();
 module.exports = {
   conn: db, DB_PATH, DATA_DIR, ROLES, now, httpError, parseNumber,
   getColumns, roleColumn, addColumn, updateColumn, reorderColumns, dropColumn,
-  listProducts, getProduct, createProduct, updateProduct, deleteProducts, productUsage, adjustStock, stockMoves, importProducts,
+  listProducts, getProduct, createProduct, updateProduct, deleteProducts, mergeProducts, productUsage, adjustStock, stockMoves, importProducts,
   listQr, getQr, saveQr, deleteQr, editOrder, restoreEditedOrder, productSheetValues, syncProductsFromSheet,
   PAY_METHODS, addPayment, deletePayment, restoreOrderPayments, paymentSnapshot,
   debtSummary, debtOrders, collectDebt, restoreDebt,
