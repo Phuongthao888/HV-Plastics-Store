@@ -3,7 +3,7 @@ import { $, $$, esc, toast, modal } from './utils.js';
 import { api } from './api.js';
 import { store } from './store.js';
 import { paperSpec } from './paper.js';
-import { PRINTER_TYPES, getConfig, saveConfig, support, pickDevice, forgetDevice, printTest, nativePrinter, pingNetwork } from './printer.js';
+import { PRINTER_TYPES, getConfig, saveConfig, support, pickDevice, forgetDevice, printTest, nativePrinter, pingNetwork, deviceName } from './printer.js';
 
 const ICON = '<svg viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>';
 
@@ -16,7 +16,7 @@ const HINTS = {
 };
 
 function unsupported(type, sup) {
-  if (nativePrinter() && type !== 'network') return 'Trong app iPhone chỉ in qua WiFi / LAN (địa chỉ IP).';
+  if (nativePrinter() && type !== 'network') return `Trong app ${deviceName()} chỉ in qua WiFi / LAN (địa chỉ IP).`;
   if (type === 'browser' || type === 'network') return '';
   if (!sup.secure) return 'Trang đang mở qua http với địa chỉ IP nên trình duyệt chặn kết nối thiết bị. Mở bằng http://localhost trên máy tính chạy ứng dụng, hoặc dùng bản HTTPS.';
   if (!sup[type]) return 'Trình duyệt này không hỗ trợ. Dùng Chrome hoặc Edge.';
@@ -120,7 +120,7 @@ export function openPrinterSetup(onSaved) {
     const el = $('[data-agent]', body);
     if (!el) return;
     if (nativePrinter()) {
-      el.innerHTML = '<span class="badge badge-ok">In trực tiếp từ app</span> <span class="muted">App HV Plastics gửi thẳng tới máy in qua WiFi, không cần Cầu nối in. iPhone phải bắt cùng WiFi với máy in.</span>';
+      el.innerHTML = `<span class="badge badge-ok">In trực tiếp từ app</span> <span class="muted">App HV Plastics gửi thẳng tới máy in qua WiFi, không cần Cầu nối in. ${deviceName() === 'iPhone' ? 'iPhone' : 'Điện thoại'} phải bắt cùng WiFi với máy in.</span>`;
       return;
     }
     try {

@@ -8,7 +8,7 @@
 import { api } from './api.js';
 import { store } from './store.js';
 import { renderInvoice } from './invoice.js';
-import { toast, confirmBox, $ } from './utils.js';
+import { toast, confirmBox, $, download, androidApp } from './utils.js';
 import { orderBytes, wrapJob, rasterBytes, testCanvas, testTextBytes, dotsFor, slipCanvas, slipTextBytes, receiptCanvas } from './escpos.js';
 import { paperSpec, paperClass, paperStyle } from './paper.js';
 
@@ -59,11 +59,20 @@ const feedOf = () => Math.max(0, Math.min(12, Number(store.settings.inv_feed ?? 
 // ---------- các kiểu kết nối ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Đang chạy trong app iPhone HV Plastics: app gửi thẳng tới máy in IP trong WiFi, không qua máy chủ / Cầu nối in. */
+/**
+ * Đang chạy trong app HV Plastics (iPhone / Android): app gửi thẳng tới máy in IP trong WiFi, không qua máy chủ / Cầu nối in.
+ * Trả về đối tượng có postMessage({ host, port, data }) → Promise.
+ */
 export function nativePrinter() {
-  const h = window.webkit?.messageHandlers?.hvprint;
-  return window.HVNativePrinter && h ? h : null;
+  const app = window.HVNativePrinter;
+  if (!app) return null;
+  const ios = window.webkit?.messageHandlers?.hvprint;
+  if (ios) return ios;
+  return typeof app.postMessage === 'function' ? app : null;
 }
+
+/** Tên thiết bị cho câu hướng dẫn: "iPhone" trong app iPhone, "điện thoại" trong app Android. */
+export const deviceName = () => (window.HVNativePrinter?.platform === 'android' ? 'điện thoại' : 'iPhone');
 
 function toBase64(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
@@ -302,7 +311,9 @@ async function runJob(job) {
       await confirmBox(`Không in được ${job.label} qua máy in ${c.host || 'WiFi / LAN'}: ${e.message}`, {
         title: 'Lỗi máy in', okLabel: 'Đã hiểu', cancelLabel: 'Đóng',
         note: nativePrinter()
-          ? 'Kiểm tra: máy in đã bật, còn giấy; iPhone đang bắt WiFi của cửa hàng (cùng mạng với máy in); app được phép dùng Mạng cục bộ (Cài đặt iPhone › HV Plastics). Đơn đã lưu vẫn in lại được ở màn Thanh toán.'
+          ? (deviceName() === 'iPhone'
+            ? 'Kiểm tra: máy in đã bật, còn giấy; iPhone đang bắt WiFi của cửa hàng (cùng mạng với máy in); app được phép dùng Mạng cục bộ (Cài đặt iPhone › HV Plastics). Đơn đã lưu vẫn in lại được ở màn Thanh toán.'
+            : 'Kiểm tra: máy in đã bật, còn giấy; điện thoại đang bắt WiFi của cửa hàng (cùng mạng với máy in), không dùng 4G. Đơn đã lưu vẫn in lại được ở màn Thanh toán.')
           : 'Kiểm tra: máy in đã bật, còn giấy, cùng mạng WiFi; máy tính chạy Cầu nối in ở cửa hàng đang bật (Cài đặt › Cầu nối in hiện “Đang chạy”). Đơn đã lưu vẫn in lại được ở màn Thanh toán.',
       });
       return null;
@@ -383,6 +394,12 @@ const billFile = (order) => `hoa-don-${String(order.code || 'mau').replace(/[^\w
  */
 export async function copyOrderImage(order) {
   const blob = billPng(order);
+  if (androidApp()) {
+    // App Android: mở bảng chia sẻ để chọn Zalo gửi ảnh ngay (ảnh cũng được lưu vào Tải về).
+    download(billFile(order), await blob);
+    toast('Chọn Zalo trong bảng chia sẻ để gửi ảnh hóa đơn');
+    return true;
+  }
   if (navigator.clipboard?.write && window.ClipboardItem) {
     try {
       // Truyền Promise vào ClipboardItem để Safari / iPhone vẫn tính là thao tác của người dùng.
@@ -395,13 +412,7 @@ export async function copyOrderImage(order) {
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file], title: `Hóa đơn ${order.code || ''}` }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
   }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file);
-  a.download = file.name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  download(file.name, file);
   toast('Trình duyệt không cho sao chép ảnh, đã tải ảnh hóa đơn về máy');
   return true;
 }

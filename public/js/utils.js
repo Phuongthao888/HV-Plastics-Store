@@ -242,7 +242,17 @@ export function moneyInput(el) {
   el.addEventListener('focus', () => el.select());
 }
 
+/** Đang chạy trong app Android HV Plastics (app lưu file vào Tải về và mở bảng chia sẻ). */
+export const androidApp = () => typeof window.HVAndroid?.saveFile === 'function';
+
 export function download(filename, blob) {
+  if (androidApp()) {
+    // WebView Android không tải được link blob: gửi nội dung file sang app.
+    const fr = new FileReader();
+    fr.onload = () => window.HVAndroid.saveFile(filename, blob.type || '', String(fr.result).split(',')[1] || '');
+    fr.readAsDataURL(blob);
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
