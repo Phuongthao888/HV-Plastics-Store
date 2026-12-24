@@ -1,0 +1,114 @@
+# Build app Android (.apk) trên máy chủ của GitHub. Tải về ở trang Releases › "App Android (mới nhất)",
+# hoặc tab Actions › lần chạy › Artifacts. Xem android/README.md.
+name: Android app
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: Địa chỉ web bán hàng
+        required: true
+        default: https://hv-plastics-store.onrender.com
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: write # tạo / cập nhật bản phát hành "android-latest" chứa file .apk
+
+concurrency:
+  group: android-app
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      HV_SERVER_URL: ${{ inputs.server_url || 'https://hv-plastics-store.onrender.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      # Khóa ký app phải giữ nguyên giữa các lần build thì mới cài đè bản mới lên bản cũ được.
+      # Cách 1 (nên dùng): khóa riêng lưu trong GitHub Secrets.
+      - name: Khóa ký từ GitHub Secrets
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/hv.keystore"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/hv.keystore"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } >> "$GITHUB_ENV"
+
+      # Cách 2 (chưa cài Secrets): tự tạo khóa lần đầu và giữ trong bộ nhớ đệm của GitHub.
+      # Bộ nhớ đệm bị xóa nếu hơn 7 ngày không build: khi đó khóa đổi, phải gỡ app cũ rồi cài lại.
+      - name: Lấy khóa ký trong bộ nhớ đệm
+        if: env.HAS_KEYSTORE != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.hv-android-key
+          key: hv-android-key-v1
+
+      - name: Tạo khóa ký (nếu chưa có)
+        if: env.HAS_KEYSTORE != 'true'
+        run: |
+          mkdir -p ~/.hv-android-key
+          if [ ! -f ~/.hv-android-key/hv.keystore ]; then
+            keytool -genkeypair -keystore ~/.hv-android-key/hv.keystore -alias hv -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass hvplastics -keypass hvplastics -dname "CN=HV Plastics, O=HV Plastics, C=VN"
+            echo "::warning::Đã tạo khóa ký mới. Nếu máy đang có app HV Plastics bản cũ ký bằng khóa khác: gỡ app cũ rồi cài lại. Muốn khóa cố định: xem android/README.md (GitHub Secrets)."
+          fi
+          {
+            echo "ANDROID_KEYSTORE_FILE=$HOME/.hv-android-key/hv.keystore"
+            echo "ANDROID_KEYSTORE_PASSWORD=hvplastics"
+            echo "ANDROID_KEY_ALIAS=hv"
+            echo "ANDROID_KEY_PASSWORD=hvplastics"
+          } >> "$GITHUB_ENV"
+
+      - name: Build .apk
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: Đặt tên file
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk out/HVPlastics.apk
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HVPlastics-apk
+          path: out/HVPlastics.apk
+          retention-days: 30
+
+      # Bản phát hành cố định "android-latest": luôn là bản mới nhất, tải thẳng bằng điện thoại.
+      - name: Cập nhật trang Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-latest --yes --cleanup-tag || true
+          gh release create android-latest out/HVPlastics.apk \
+            --target "$GITHUB_SHA" \
+            --title "App Android (mới nhất) · build ${GITHUB_RUN_NUMBER}" \
+            --latest=false \
+            --notes "App Android HV Plastics, build số ${GITHUB_RUN_NUMBER} (máy chủ: ${HV_SERVER_URL}).
+          Cài đặt: tải file HVPlastics.apk bằng điện thoại, mở file, cho phép cài app từ nguồn này, bấm Cài đặt.
+          Bản mới cài đè lên bản cũ, không mất đăng nhập."

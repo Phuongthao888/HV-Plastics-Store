@@ -1,0 +1,18 @@
+// App Android HV Plastics: mở web bán hàng và in thẳng tới máy in IP trong WiFi.
+// Build trên GitHub Actions (xem .github/workflows/android.yml và android/README.md).
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'HVPlastics'
+include ':app'

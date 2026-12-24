@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Địa chỉ web bán hàng và số phiên bản lấy từ GitHub Actions (mỗi lần build tăng 1 để cài đè bản cũ).
+def serverUrl = (System.getenv('HV_SERVER_URL') ?: 'https://hv-plastics-store.onrender.com').trim()
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
+// Khóa ký app: GitHub Actions đặt các biến này (xem .github/workflows/android.yml).
+def keystoreFile = System.getenv('ANDROID_KEYSTORE_FILE')
+
+android {
+    namespace 'vn.hvplastics.store'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'vn.hvplastics.store'
+        minSdk 24
+        targetSdk 35
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+        buildConfigField 'String', 'SERVER_URL', "\"${serverUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (keystoreFile) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Build trên máy (không có khóa riêng) thì ký bằng khóa debug để vẫn cài thử được.
+            signingConfig keystoreFile ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
