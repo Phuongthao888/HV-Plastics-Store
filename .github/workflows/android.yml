@@ -51,7 +51,18 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/hv.keystore"
+          # Bỏ khoảng trắng / xuống dòng lỡ dán kèm khi tạo Secret.
+          KEYSTORE_PASSWORD="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')"
+          KEY_PASSWORD="$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')"
+          KEY_ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d ' \r\n\t')"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/hv.keystore"
+          echo "Khóa ký sau khi giải mã: $(wc -c < "$RUNNER_TEMP/hv.keystore") byte"
+          # Kiểm tra trước khi build để báo lỗi dễ hiểu (sai Secret, sai mật khẩu, sai alias).
+          if ! keytool -list -keystore "$RUNNER_TEMP/hv.keystore" -storetype PKCS12 \
+               -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null; then
+            echo "::error::Không mở được khóa ký. Kiểm tra lại: ANDROID_KEYSTORE_BASE64 phải là nội dung file ANDROID_KEYSTORE_BASE64.txt (dán đủ cả dòng), ANDROID_KEYSTORE_PASSWORD và ANDROID_KEY_PASSWORD là nội dung file ANDROID_KEYSTORE_PASSWORD.txt, ANDROID_KEY_ALIAS là hv."
+            exit 1
+          fi
           {
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/hv.keystore"
             echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
