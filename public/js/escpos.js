@@ -233,8 +233,7 @@ function drawReceipt(ctx, width, order, m, qrImg) {
   }
   p.sep();
   if (show('inv_show_qty')) p.lr('Tổng số lượng:', fmtNum(m.totalQty));
-  if (m.bt.itemDisc > 0 || m.bt.billDisc > 0) p.lr(m.bt.startLabel + ':', money(m.bt.start) + ' đ');
-  if (m.bt.itemDisc > 0) p.lr('Giảm giá món:', '-' + money(m.bt.itemDisc) + ' đ');
+  if (m.bt.billDisc > 0) p.lr(m.bt.startLabel + ':', money(m.bt.start) + ' đ');
   if (m.bt.billDisc > 0) p.lr(`Chiết khấu (${money(m.bt.rate)} × ${fmtNum(m.bt.qty)} SP):`, '-' + money(m.bt.billDisc) + ' đ');
   p.lr('TỔNG CỘNG', money(m.total) + ' đ', { size: 1.35, bold: true });
   if (show('inv_show_words')) p.text(numberToWords(m.total), { italic: true, size: 0.9 });
@@ -381,8 +380,7 @@ function textBytes(order, settings) {
   }
   sep();
   if (show('inv_show_qty')) lr('Tong so luong:', fmtNum(m.totalQty));
-  if (m.bt.itemDisc > 0 || m.bt.billDisc > 0) lr((m.bt.itemDisc > 0 ? 'Tong gia goc' : 'Tong tien hang') + ':', money(m.bt.start) + ' d');
-  if (m.bt.itemDisc > 0) lr('Giam gia mon:', '-' + money(m.bt.itemDisc) + ' d');
+  if (m.bt.billDisc > 0) lr('Tong tien hang:', money(m.bt.start) + ' d');
   if (m.bt.billDisc > 0) lr(`Chiet khau (${money(m.bt.rate)} x ${fmtNum(m.bt.qty)} SP):`, '-' + money(m.bt.billDisc) + ' d');
   bold(true); lr('TONG CONG:', money(m.total) + ' d'); bold(false);
   if (m.partial) { lr('Da tra:', money(m.paid) + ' d'); lr('Con lai:', money(m.due) + ' d'); }

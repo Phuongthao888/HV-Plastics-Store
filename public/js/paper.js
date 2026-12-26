@@ -72,7 +72,8 @@ export function totalDiscount(items = []) {
 /**
  * Các con số cuối hóa đơn. subtotal: tiền hàng (theo giá bán), itemDisc: giảm giá từng món,
  * billDisc: chiết khấu tổng bill = rate × tổng số lượng. Tổng cộng = subtotal − billDisc.
- * Dòng đầu khi có giảm giá: "Tổng giá gốc" (có giảm giá món) hoặc "Tổng tiền hàng", để phép trừ khớp số.
+ * Giảm giá từng món chỉ hiện trên dòng của món (giá gạch ngang), không có dòng tổng riêng:
+ * "Tổng tiền hàng" (đã trừ giảm giá món) − chiết khấu tổng bill = Tổng cộng.
  */
 export function billTotals(order) {
   const items = order.items || [];
@@ -82,7 +83,7 @@ export function billTotals(order) {
   const rate = Number(order.discount_rate) || 0;
   const billDisc = order.discount !== undefined && order.discount !== null ? Number(order.discount) || 0 : Math.round(rate * qty);
   const total = order.total ?? subtotal - billDisc;
-  return { subtotal, qty, itemDisc, rate, billDisc, total, startLabel: itemDisc > 0 ? 'Tổng giá gốc' : 'Tổng tiền hàng', start: subtotal + itemDisc };
+  return { subtotal, qty, itemDisc, rate, billDisc, total, startLabel: 'Tổng tiền hàng', start: subtotal };
 }
 
 /** Số điện thoại cửa hàng tách thành từng dòng: "SĐT (tên) - SĐT (tên)", hoặc cách nhau bằng dấu phẩy, chấm phẩy, xuống dòng. */

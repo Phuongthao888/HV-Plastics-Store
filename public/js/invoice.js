@@ -100,8 +100,7 @@ export function renderInvoice(order, { editable = false, priceEditable = () => t
     </table>
     <div class="inv-sep"></div>
     <div class="inv-row"${editable || show('inv_show_qty') ? '' : ' hidden'}><span>Tổng số lượng:</span><span data-qty>${fmtNum(totalQty)}</span></div>
-    <div class="inv-row" data-list-row${bt.itemDisc > 0 || bt.billDisc > 0 || billEdit ? '' : ' hidden'}><span data-list-label>${bt.startLabel}:</span><span data-list-total>${money(bt.start)} đ</span></div>
-    <div class="inv-row inv-disc-total" data-disc-row${bt.itemDisc > 0 ? '' : ' hidden'}><span>Giảm giá món:</span><span data-disc-total>-${money(bt.itemDisc)} đ</span></div>
+    <div class="inv-row" data-list-row${bt.billDisc > 0 || billEdit ? '' : ' hidden'}><span data-list-label>${bt.startLabel}:</span><span data-list-total>${money(bt.start)} đ</span></div>
     ${billEdit
       ? `<div class="inv-row inv-disc-total inv-bill-edit" data-bill-row><span>Chiết khấu <input class="inv-input bill-rate" data-bill-rate inputmode="numeric" placeholder="0" value="${bt.rate ? money(bt.rate) : ''}" aria-label="Chiết khấu cho mỗi sản phẩm (đ)"> × <span data-bill-qty>${fmtNum(bt.qty)}</span> SP</span><span data-bill-total>-${money(bt.billDisc)} đ</span></div>`
       : `<div class="inv-row inv-disc-total" data-bill-row${bt.billDisc > 0 ? '' : ' hidden'}><span>Chiết khấu (${money(bt.rate)} × ${fmtNum(bt.qty)} SP):</span><span data-bill-total>-${money(bt.billDisc)} đ</span></div>`}
@@ -140,9 +139,7 @@ export function updateTotals(box, order, { billEdit = false } = {}) {
   set('[data-qty]', fmtNum(bt.qty));
   set('[data-list-label]', bt.startLabel + ':');
   set('[data-list-total]', fmt(bt.start));
-  show('[data-list-row]', bt.itemDisc > 0 || bt.billDisc > 0 || billEdit);
-  set('[data-disc-total]', '-' + fmt(bt.itemDisc));
-  show('[data-disc-row]', bt.itemDisc > 0);
+  show('[data-list-row]', bt.billDisc > 0 || billEdit);
   set('[data-bill-qty]', fmtNum(bt.qty));
   set('[data-bill-total]', '-' + fmt(bt.billDisc));
   set('[data-total]', fmt(bt.total));
